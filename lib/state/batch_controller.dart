@@ -45,6 +45,14 @@ class BatchController extends ChangeNotifier {
   String? notice;
   String? error;
 
+  /// 当前批次执行进度，供界面显示进度条。
+  int batchProgressDone = 0;
+  int batchProgressTotal = 0;
+
+  bool get isProcessingBatch => busy && batchProgressTotal > 0;
+  double get batchProgress =>
+      batchProgressTotal == 0 ? 0.0 : batchProgressDone / batchProgressTotal;
+
   /// 扫描到的文件总数：待处理 + 已跳过（含批内取消勾选与整批跳过）+ 已成功处理。
   /// 注意批内取消勾选的文件同时记在 [skipped] 与历史批次的 skippedEntries 中，
   /// 因此这里只统计一次 [skipped]，避免重复计数。
@@ -355,44 +363,63 @@ class BatchController extends ChangeNotifier {
 
     busy = true;
     error = null;
+    batchProgressDone = 0;
+    batchProgressTotal = selected.length;
     notifyListeners();
 
     try {
-      final List<String> succeededIds;
-      final List<MoveRecord> records;
-      final List<String> errors;
+      final records = <MoveRecord>[];
+      final deletedIds = <String>[];
+      final errors = <String>[];
 
-      switch (action) {
-        case BatchAction.move:
-          final res = await service.moveFiles(
-            sourceDir: src!,
-            targetDir: dst!,
-            files: selected,
-            conflictPolicy: conflictPolicy,
-          );
-          records = res.moved;
-          succeededIds = res.moved.map((r) => r.sourceId).toList();
-          errors = res.errors;
+      // 将本批拆成若干小段依次执行，每完成一段就刷新进度条。
+      // 小批次逐文件更新，大批次最多分 20 段，兼顾进度反馈与调用开销。
+      final step = selected.length <= 20 ? 1 : (selected.length / 20).ceil();
+      for (var i = 0; i < selected.length; i += step) {
+        final end = i + step < selected.length ? i + step : selected.length;
+        final chunk = selected.sublist(i, end);
+        try {
+          switch (action) {
+            case BatchAction.move:
+              final res = await service.moveFiles(
+                sourceDir: src!,
+                targetDir: dst!,
+                files: chunk,
+                conflictPolicy: conflictPolicy,
+              );
+              records.addAll(res.moved);
+              errors.addAll(res.errors);
+              break;
+            case BatchAction.copy:
+              final res = await service.copyFiles(
+                sourceDir: src!,
+                targetDir: dst!,
+                files: chunk,
+                conflictPolicy: conflictPolicy,
+              );
+              records.addAll(res.moved);
+              errors.addAll(res.errors);
+              break;
+            case BatchAction.delete:
+              final res = await service.deleteFiles(chunk);
+              deletedIds.addAll(res.deletedIds);
+              errors.addAll(res.errors);
+              break;
+          }
+        } catch (e) {
+          // 单次调用异常时停止后续分段，避免重复弹错；已完成的文件仍计入历史。
+          errors.add('${action.label}失败：$e');
+          batchProgressDone = end;
+          notifyListeners();
           break;
-        case BatchAction.copy:
-          final res = await service.copyFiles(
-            sourceDir: src!,
-            targetDir: dst!,
-            files: selected,
-            conflictPolicy: conflictPolicy,
-          );
-          records = res.moved;
-          succeededIds = res.moved.map((r) => r.sourceId).toList();
-          errors = res.errors;
-          break;
-        case BatchAction.delete:
-          final res = await service.deleteFiles(selected);
-          succeededIds = res.deletedIds;
-          records = const [];
-          errors = res.errors;
-          break;
+        }
+        batchProgressDone = end;
+        notifyListeners();
       }
 
+      final succeededIds = action == BatchAction.delete
+          ? deletedIds
+          : records.map((r) => r.sourceId).toList();
       final succeededSet = succeededIds.toSet();
       final succeededEntries =
           selected.where((e) => succeededSet.contains(e.id)).toList();
@@ -437,6 +464,8 @@ class BatchController extends ChangeNotifier {
       return error;
     } finally {
       busy = false;
+      batchProgressDone = 0;
+      batchProgressTotal = 0;
       notifyListeners();
     }
   }
@@ -444,7 +473,7 @@ class BatchController extends ChangeNotifier {
   /// 兼容旧调用名。
   Future<String?> moveCurrentBatch() => processCurrentBatch();
 
-  /// 不处理，直接把本批放入「已跳过」并进入下一批。
+  /// 不处理，直接把本批放入「已跳过」并进入下一批（静默，不弹提示）。
   void skipCurrentBatch() {
     final batch = currentBatch;
     if (batch.isEmpty) return;
@@ -452,9 +481,7 @@ class BatchController extends ChangeNotifier {
     skipped.addAll(batch);
     batchesSkipped++;
     excludedIds.clear();
-    notice = pending.isEmpty
-        ? '已跳过 ${batch.length} 个文件，全部处理完成'
-        : '已跳过 ${batch.length} 个文件，进入第 ${batchesDone + 1} 批';
+    notice = null;
     _recordCommandProgress();
     notifyListeners();
   }

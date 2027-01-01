@@ -293,7 +293,7 @@ void main() {
     expect(msg, contains('无法撤销'));
   });
 
-  test('跳过本批后批次号递增且提示进入下一批', () async {
+  test('跳过本批后批次号递增且不弹出提示', () async {
     final service = MemoryFileService();
     final c = BatchController(service)
       ..sourceDir = 'src'
@@ -309,23 +309,46 @@ void main() {
     expect(c.batchesDone, 1);
     expect(c.skipped.map((e) => e.name).toList(), ['file1.txt', 'file2.txt']);
     expect(c.currentBatch.map((e) => e.name).toList(), ['file3.txt', 'file4.txt']);
-    expect(c.notice, contains('进入第 2 批'));
+    expect(c.notice, isNull);
 
     c.skipCurrentBatch();
     expect(c.batchesSkipped, 2);
     expect(c.batchesDone, 2);
     expect(c.currentBatch.map((e) => e.name).toList(), ['file10.txt']);
-    expect(c.notice, contains('进入第 3 批'));
+    expect(c.notice, isNull);
 
     c.skipCurrentBatch();
     expect(c.batchesDone, 3);
     expect(c.currentBatch, isEmpty);
-    expect(c.notice, contains('全部处理完成'));
+    expect(c.notice, isNull);
 
     // 重新读取目录后批次计数归零
     await c.loadSource();
     expect(c.batchesSkipped, 0);
     expect(c.batchesDone, 0);
+  });
+
+  test('处理本批时逐段更新执行进度且完成后清空', () async {
+    final service = _ProgressRecordingService();
+    final c = BatchController(service)
+      ..sourceDir = 'src'
+      ..targetDir = 'dst'
+      ..action = BatchAction.copy
+      ..batchSize = 5;
+    await c.loadSource();
+
+    final snapshots = <int>[];
+    c.addListener(() {
+      if (c.isProcessingBatch) snapshots.add(c.batchProgressDone);
+    });
+
+    await c.processCurrentBatch();
+
+    expect(service.copyCalls, 5);
+    expect(snapshots, [0, 1, 2, 3, 4, 5]);
+    expect(c.isProcessingBatch, isFalse);
+    expect(c.batchProgressTotal, 0);
+    expect(c.processedCount, 5);
   });
 
   test('总文件数与剩余批次在取消勾选、跳过、处理混合场景下保持一致', () async {
@@ -418,4 +441,24 @@ void main() {
     expect(c.nextBatchPreview.map((e) => e.name).toList(),
         ['f6.txt', 'f7.txt', 'f8.txt', 'f9.txt', 'f10.txt']);
   });
+}
+
+class _ProgressRecordingService extends MemoryFileService {
+  int copyCalls = 0;
+
+  @override
+  Future<MoveBatchResult> copyFiles({
+    required String sourceDir,
+    required String targetDir,
+    required List<FileEntry> files,
+    required ConflictPolicy conflictPolicy,
+  }) async {
+    copyCalls++;
+    return super.copyFiles(
+      sourceDir: sourceDir,
+      targetDir: targetDir,
+      files: files,
+      conflictPolicy: conflictPolicy,
+    );
+  }
 }

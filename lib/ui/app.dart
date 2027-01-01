@@ -42,7 +42,10 @@ class BatchMoverApp extends StatelessWidget {
 }
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key});
+  const HomePage({super.key, this.controller});
+
+  /// 可选注入控制器，便于界面测试；正常运行时自动创建。
+  final BatchController? controller;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -55,7 +58,7 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
-    controller = BatchController(createFileService());
+    controller = widget.controller ?? BatchController(createFileService());
     controller.addListener(_onControllerChanged);
     controller.init();
   }
@@ -182,6 +185,11 @@ class _HomePageState extends State<HomePage> {
     await controller.processCurrentBatch();
   }
 
+  void _skipBatch() {
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    controller.skipCurrentBatch();
+  }
+
   Future<void> _undo() async {
     final message = await controller.undoLastBatch();
     if (!mounted) return;
@@ -280,6 +288,66 @@ class _HomePageState extends State<HomePage> {
           minHeight: 4,
           backgroundColor: Colors.indigo.withOpacity(0.08),
         ),
+        if (controller.isProcessingBatch) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              decoration: BoxDecoration(
+                color: controller.action.color.withOpacity(0.07),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                    color: controller.action.color.withOpacity(0.22)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                          value: controller.batchProgress,
+                          strokeWidth: 2,
+                          color: controller.action.color,
+                          backgroundColor:
+                              controller.action.color.withOpacity(0.20),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '正在${controller.action.label}本批 '
+                          '${controller.batchProgressDone}/${controller.batchProgressTotal} 个文件'
+                          ' · ${(controller.batchProgress * 100).toStringAsFixed(0)}%',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: controller.action.color,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 7),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: LinearProgressIndicator(
+                      value: controller.batchProgress,
+                      minHeight: 6,
+                      backgroundColor:
+                          controller.action.color.withOpacity(0.16),
+                      color: controller.action.color,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
           child: Row(
@@ -406,7 +474,7 @@ class _HomePageState extends State<HomePage> {
                             child: BatchView(
                               controller: controller,
                               onProcess: _processBatch,
-                              onSkip: controller.skipCurrentBatch,
+                              onSkip: _skipBatch,
                               onUndo: _undo,
                               isWide: true,
                             ),
@@ -424,7 +492,7 @@ class _HomePageState extends State<HomePage> {
                             BatchView(
                               controller: controller,
                               onProcess: _processBatch,
-                              onSkip: controller.skipCurrentBatch,
+                              onSkip: _skipBatch,
                               onUndo: _undo,
                               isWide: false,
                             ),
