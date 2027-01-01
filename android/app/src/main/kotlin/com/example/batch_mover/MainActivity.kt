@@ -229,10 +229,12 @@ class MainActivity : FlutterActivity() {
             }
             result.success(payload)
         } catch (e: Exception) {
-            val hint = if (!StorageVolumes.hasAllFilesAccess(this)) {
-                "未开启「所有文件访问权限」，请到系统设置中允许 FM1 管理所有文件后重试，或改用系统目录选择器授权目标目录"
+            val hasAccess = StorageVolumes.hasAllFilesAccess(this)
+            val env = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
+            val hint = if (!hasAccess) {
+                "未开启「所有文件访问权限」[$env]，请到系统设置中允许 FM1 管理所有文件后重试，或改用系统目录选择器授权目标目录"
             } else {
-                "可尝试重新授权，或改用系统目录选择器授权目标目录"
+                "已开启所有文件访问权限但仍写入失败 [$env]，可能目标目录只读或空间不足，建议改用系统目录选择器授权目标目录"
             }
             result.error("TRANSFER_FAILED", "${e.message}；$hint", null)
         }

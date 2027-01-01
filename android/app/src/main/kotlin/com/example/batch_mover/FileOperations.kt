@@ -58,15 +58,20 @@ object FileOperations {
     /** 实际创建并删除一个临时探测文件，返回失败原因；null 表示可写。 */
     fun probeWritable(target: File): String? {
         if (!target.isDirectory) return "目录不存在或不是文件夹"
-        val probe = File(target, ".fm1_probe_${System.nanoTime()}")
-        return try {
-            probe.outputStream().use { it.write(1) }
-            probe.delete()
-            null
-        } catch (e: Exception) {
-            probe.delete()
-            e.message ?: e.javaClass.simpleName
+        val stamp = System.nanoTime()
+        var lastError: String? = null
+        for (name in listOf(".fm1_probe_$stamp", "fm1_probe_$stamp.tmp")) {
+            val probe = File(target, name)
+            try {
+                probe.outputStream().use { it.write(1) }
+                probe.delete()
+                return null
+            } catch (e: Exception) {
+                probe.delete()
+                lastError = "${e.javaClass.simpleName}: ${e.message}"
+            }
         }
+        return lastError ?: "未知写入错误"
     }
 
     fun canWriteDir(path: String): Boolean = probeWritable(File(path)) == null
