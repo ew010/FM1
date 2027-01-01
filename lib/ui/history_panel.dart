@@ -107,7 +107,8 @@ class HistoryPanel extends StatelessWidget {
                   style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
                 ),
                 const SizedBox(height: 8),
-                ...batch.entries.take(4).map((e) {
+                // 完整列出该批次每个文件名，不做数量截断
+                ...batch.entries.map((e) {
                   final moved = batch.records
                       .where((r) => r.sourceId == e.id && r.wasRenamed)
                       .firstOrNull;
@@ -137,9 +138,25 @@ class HistoryPanel extends StatelessWidget {
                     ),
                   );
                 }),
-                if (batch.entries.length > 4)
-                  Text('等共 ${batch.entries.length} 个文件',
-                      style: TextStyle(fontSize: 11, color: Colors.grey.shade400)),
+                ...batch.skippedEntries.map((e) => Padding(
+                      padding: const EdgeInsets.only(bottom: 3),
+                      child: Row(
+                        children: [
+                          Icon(Icons.skip_next_rounded,
+                              size: 13, color: Colors.grey.shade400),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              e.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                  fontSize: 12, color: Colors.grey.shade400),
+                            ),
+                          ),
+                        ],
+                      ),
+                    )),
                 if (isLatest && controller.canUndo) ...[
                   const SizedBox(height: 8),
                   Align(

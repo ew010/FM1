@@ -117,20 +117,27 @@ class _HomePageState extends State<HomePage> {
                 style: Theme.of(ctx).textTheme.bodyMedium,
               ),
               const SizedBox(height: 10),
-              ...controller.selectedBatch.take(4).map(
-                    (e) => Padding(
-                      padding: const EdgeInsets.only(bottom: 3),
-                      child: Text(
-                        '• ${e.name}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-                      ),
-                    ),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 200),
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (final entry in controller.selectedBatch)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 3),
+                          child: Text(
+                            '• ${entry.name}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                fontSize: 12, color: Colors.grey.shade600),
+                          ),
+                        ),
+                    ],
                   ),
-              if (count > 4)
-                Text('等共 $count 个文件',
-                    style: TextStyle(fontSize: 11, color: Colors.grey.shade400)),
+                ),
+              ),
             ],
           ),
           actions: [

@@ -60,8 +60,9 @@ class BatchController extends ChangeNotifier {
   List<FileEntry> get selectedBatch =>
       currentBatch.where((e) => !excludedIds.contains(e.id)).toList(growable: false);
 
+  /// 下一批的全部文件，用于完整展示文件名。
   List<FileEntry> get nextBatchPreview =>
-      pending.skip(batchSize).take(3).toList(growable: false);
+      pending.skip(batchSize).take(batchSize).toList(growable: false);
 
   bool get isReady => sourceDir != null && targetDir != null;
 

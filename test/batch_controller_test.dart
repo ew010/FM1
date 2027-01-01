@@ -377,4 +377,26 @@ void main() {
     expect(c.remainingBatches, 1);
     expect(c.batchesDone, 1);
   });
+
+  test('下一批预览返回下一批全部文件而非固定条数', () async {
+    final service = MemoryFileService();
+    service.dirs['src'] = List.generate(
+      12,
+      (i) => FileEntry(
+        id: 'src/f${i + 1}.txt',
+        name: 'f${i + 1}.txt',
+        size: 100,
+        createdAtMs: i * 1000,
+        modifiedAtMs: i * 1000,
+      ),
+    );
+    final c = BatchController(service)
+      ..sourceDir = 'src'
+      ..targetDir = 'dst'
+      ..batchSize = 5;
+    await c.loadSource();
+
+    expect(c.nextBatchPreview.map((e) => e.name).toList(),
+        ['f6.txt', 'f7.txt', 'f8.txt', 'f9.txt', 'f10.txt']);
+  });
 }

@@ -156,7 +156,6 @@ class BatchView extends StatelessWidget {
         final checked = !controller.excludedIds.contains(entry.id);
         return Container(
           decoration: BoxDecoration(
-            color: checked ? Colors.white : Colors.grey.shade50,
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
               color: checked
@@ -165,6 +164,9 @@ class BatchView extends StatelessWidget {
             ),
           ),
           child: ListTile(
+            tileColor: checked ? Colors.white : Colors.grey.shade50,
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10)),
             dense: true,
             visualDensity: VisualDensity.compact,
             leading: Row(
@@ -234,25 +236,64 @@ class BatchView extends StatelessWidget {
   Widget _buildNextPreview(BuildContext context) {
     final next = controller.nextBatchPreview;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 10),
       decoration: BoxDecoration(
         color: Colors.grey.shade50,
         border: Border(top: BorderSide(color: Colors.grey.shade200)),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.preview_rounded, size: 15, color: Colors.grey.shade500),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              next.isEmpty
-                  ? '这是最后一批，移动后将全部完成'
-                  : '下一批预览：${next.map((e) => e.name).join('、')}${controller.pending.length > controller.batchSize + 3 ? ' …' : ''}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-            ),
+          Row(
+            children: [
+              Icon(Icons.preview_rounded, size: 15, color: Colors.grey.shade500),
+              const SizedBox(width: 6),
+              Text(
+                next.isEmpty
+                    ? '这是最后一批'
+                    : '下一批预览（${next.length} 个）',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.grey.shade600,
+                ),
+              ),
+            ],
           ),
+          if (next.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                '移动后将全部完成',
+                style: TextStyle(fontSize: 12, color: Colors.grey.shade500),
+              ),
+            )
+          else
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 120),
+              child: SingleChildScrollView(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 4, left: 4),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (final entry in next)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 2),
+                          child: Text(
+                            '• ${entry.name}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                fontSize: 12, color: Colors.grey.shade600),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );
