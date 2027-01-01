@@ -5,7 +5,7 @@ import 'package:batch_mover/models.dart';
 import 'package:batch_mover/platform/file_service.dart';
 
 /// Windows / Linux / macOS 文件系统实现，基于 dart:io。
-class DesktopFileService implements FileService {
+class DesktopFileService extends FileService {
   DesktopFileService() {
     _settingsFile = File(_settingsPath);
   }

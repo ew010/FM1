@@ -4,7 +4,7 @@ import 'package:batch_mover/models.dart';
 import 'package:batch_mover/platform/file_service.dart';
 import 'package:batch_mover/state/batch_controller.dart';
 
-class MemoryFileService implements FileService {
+class MemoryFileService extends FileService {
   final Map<String, List<FileEntry>> dirs = {
     'src': [
       FileEntry(id: 'src/file10.txt', name: 'file10.txt', size: 100,

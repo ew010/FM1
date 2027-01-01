@@ -6,7 +6,9 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.DocumentsContract
+import android.provider.Settings
 import androidx.documentfile.provider.DocumentFile
+import java.io.File
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
@@ -16,6 +18,7 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val CHANNEL = "batch_mover/files"
         private const val REQ_PICK_DIR = 9101
+        private const val REQ_STORAGE_PERMISSION = 9102
         private const val PREFS = "batch_mover_prefs"
         private const val COLUMN_DATE_ADDED = "date_added"
     }
@@ -60,6 +63,10 @@ class MainActivity : FlutterActivity() {
             "restoreFiles" -> restoreFiles(call, result)
             "loadSavedDirectories" -> loadSavedDirectories(result)
             "saveDirectories" -> saveDirectories(call, result)
+            "hasFullStorageAccess" -> result.success(StorageVolumes.hasAllFilesAccess(this))
+            "requestFullStorageAccess" -> requestFullStorageAccess(result)
+            "listStorageVolumes" -> listStorageVolumes(result)
+            "listSubDirs" -> listSubDirs(call, result)
             else -> result.notImplemented()
         }
     }
@@ -89,6 +96,14 @@ class MainActivity : FlutterActivity() {
             return
         }
         val recursive = call.argument<Boolean>("recursive") ?: false
+        if (dir.startsWith("/")) {
+            try {
+                result.success(FileOperations.listByPath(dir, recursive))
+            } catch (e: Exception) {
+                result.error("LIST_FAILED", e.message, null)
+            }
+            return
+        }
         val treeUri = try {
             Uri.parse(dir)
         } catch (_: Exception) {
@@ -173,6 +188,17 @@ class MainActivity : FlutterActivity() {
         val renameOnConflict = call.argument<String>("conflictPolicy") != "skip"
         @Suppress("UNCHECKED_CAST")
         val items = call.argument<List<Map<String, Any>>>("files") ?: emptyList()
+
+        if (targetDir.startsWith("/")) {
+            try {
+                result.success(
+                    FileOperations.transferByPath(targetDir, items, copyOnly, renameOnConflict)
+                )
+            } catch (e: Exception) {
+                result.error("TRANSFER_FAILED", e.message, null)
+            }
+            return
+        }
 
         val targetTree = try {
             Uri.parse(targetDir)
@@ -266,6 +292,10 @@ class MainActivity : FlutterActivity() {
     private fun restoreFiles(call: MethodCall, result: MethodChannel.Result) {
         @Suppress("UNCHECKED_CAST")
         val records = call.argument<List<Map<String, Any>>>("records") ?: emptyList()
+        if (records.firstOrNull()?.get("targetId")?.toString()?.startsWith("/") == true) {
+            result.success(FileOperations.restoreByPath(records))
+            return
+        }
         val restored = ArrayList<Map<String, Any>>()
         for (record in records.asReversed()) {
             try {
@@ -319,6 +349,10 @@ class MainActivity : FlutterActivity() {
 
     private fun deleteFiles(call: MethodCall, result: MethodChannel.Result) {
         val ids = call.argument<List<String>>("ids") ?: emptyList()
+        if (ids.firstOrNull()?.startsWith("/") == true) {
+            result.success(FileOperations.deleteByPath(ids))
+            return
+        }
         val deletedIds = ArrayList<String>()
         val errors = ArrayList<String>()
         for (id in ids) {
@@ -374,14 +408,74 @@ class MainActivity : FlutterActivity() {
         return "${stem}_${System.currentTimeMillis()}$ext"
     }
 
+    private fun requestFullStorageAccess(result: MethodChannel.Result) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    Uri.parse("package:$packageName")
+                )
+                startActivity(intent)
+            } else {
+                @Suppress("DEPRECATION")
+                requestPermissions(
+                    arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE),
+                    REQ_STORAGE_PERMISSION
+                )
+            }
+            result.success(null)
+        } catch (e: Exception) {
+            result.error("PERMISSION_FAILED", e.message, null)
+        }
+    }
+
+    private fun listStorageVolumes(result: MethodChannel.Result) {
+        val volumes = ArrayList<Map<String, Any>>()
+        val internal = StorageVolumes.internalRoot()
+        volumes.add(
+            mapOf(
+                "label" to "内部存储",
+                "path" to internal.absolutePath,
+                "removable" to false
+            )
+        )
+        val removable = StorageVolumes.removableRoots(this)
+        removable.forEachIndexed { index, dir ->
+            volumes.add(
+                mapOf(
+                    "label" to if (removable.size > 1) "外置存储卡 ${index + 1}" else "外置存储卡",
+                    "path" to dir.absolutePath,
+                    "removable" to true
+                )
+            )
+        }
+        result.success(volumes)
+    }
+
+    private fun listSubDirs(call: MethodCall, result: MethodChannel.Result) {
+        val path = call.argument<String>("path") ?: run {
+            result.error("BAD_ARGS", "缺少路径参数", null)
+            return
+        }
+        try {
+            result.success(FileOperations.listSubDirectories(path))
+        } catch (e: Exception) {
+            result.error("LIST_FAILED", e.message, null)
+        }
+    }
+
     private fun loadSavedDirectories(result: MethodChannel.Result) {
         val persisted = contentResolver.persistedUriPermissions
             .filter { it.isWritePermission }
             .map { it.uri.toString() }
             .toSet()
+        val fullAccess = StorageVolumes.hasAllFilesAccess(this)
+        val available: (String?) -> Boolean = { value ->
+            value != null && (persisted.contains(value) || (fullAccess && value.startsWith("/")))
+        }
         val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val source = prefs.getString("source", null)?.takeIf { persisted.contains(it) }
-        val target = prefs.getString("target", null)?.takeIf { persisted.contains(it) }
+        val source = prefs.getString("source", null)?.takeIf(available)
+        val target = prefs.getString("target", null)?.takeIf(available)
         result.success(mapOf("source" to source, "target" to target))
     }
 

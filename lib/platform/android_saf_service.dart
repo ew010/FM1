@@ -11,7 +11,46 @@ class AndroidSafService implements FileService {
   bool get supportsCreationTime => false;
 
   @override
+  bool get supportsInAppPicker => true;
+
+  @override
+  Future<bool> hasFullStorageAccess() async =>
+      await _channel.invokeMethod<bool>('hasFullStorageAccess') ?? false;
+
+  @override
+  Future<void> requestFullStorageAccess() async {
+    await _channel.invokeMethod('requestFullStorageAccess');
+  }
+
+  @override
+  Future<List<StorageVolume>> listStorageVolumes() async {
+    final raw = await _channel.invokeListMethod<dynamic>('listStorageVolumes');
+    return (raw ?? [])
+        .whereType<Map<dynamic, dynamic>>()
+        .map(StorageVolume.fromMap)
+        .toList();
+  }
+
+  @override
+  Future<SubDirectoryResult> listSubDirectories(String path) async {
+    final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+      'listSubDirs',
+      {'path': path},
+    );
+    if (raw == null) return const SubDirectoryResult(readable: false, dirs: []);
+    return SubDirectoryResult.fromMap(raw);
+  }
+
+  @override
   String displayName(String dirId) {
+    if (dirId.startsWith('/')) {
+      const internal = '/storage/emulated/0';
+      if (dirId == internal) return '内部存储';
+      if (dirId.startsWith('$internal/')) {
+        return '内部存储/${dirId.substring(internal.length + 1)}';
+      }
+      return dirId;
+    }
     // SAF tree Uri 形如 content://.../tree/primary%3ADownload
     final decoded = Uri.tryParse(dirId)?.pathSegments.isNotEmpty == true
         ? Uri.parse(dirId).pathSegments.last

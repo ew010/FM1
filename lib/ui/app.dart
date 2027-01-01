@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import 'package:batch_mover/models.dart';
 import 'package:batch_mover/platform/file_service.dart';
+import 'package:batch_mover/ui/dir_picker_dialog.dart';
 import 'package:batch_mover/state/batch_controller.dart';
 import 'package:batch_mover/ui/batch_view.dart';
 import 'package:batch_mover/ui/history_panel.dart';
@@ -84,9 +85,11 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _pickDirectory({required bool isSource}) async {
-    final picked = await controller.service.pickDirectory(
-      initialPath: isSource ? controller.sourceDir : controller.targetDir,
-    );
+    final service = controller.service;
+    final initial = isSource ? controller.sourceDir : controller.targetDir;
+    final String? picked = service.supportsInAppPicker
+        ? await showInAppDirPicker(context, service, initialPath: initial)
+        : await service.pickDirectory(initialPath: initial);
     if (picked == null || !mounted) return;
     if (isSource) {
       await controller.setSourceDir(picked);

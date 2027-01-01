@@ -248,3 +248,52 @@ int compareNatural(String a, String b) {
   }
   return a.length.compareTo(b.length);
 }
+
+/// 可浏览的存储卷（内部存储 / 外置 SD 卡）。
+class StorageVolume {
+  const StorageVolume({
+    required this.label,
+    required this.path,
+    required this.removable,
+  });
+
+  final String label;
+  final String path;
+  final bool removable;
+
+  factory StorageVolume.fromMap(Map<dynamic, dynamic> map) => StorageVolume(
+        label: map['label'] as String? ?? '存储设备',
+        path: map['path'] as String? ?? '',
+        removable: map['removable'] == true,
+      );
+}
+
+/// 目录浏览对话框中的子目录条目。
+class SubDirectory {
+  const SubDirectory({required this.name, required this.path});
+
+  final String name;
+  final String path;
+
+  factory SubDirectory.fromMap(Map<dynamic, dynamic> map) => SubDirectory(
+        name: map['name'] as String? ?? '',
+        path: map['path'] as String? ?? '',
+      );
+}
+
+/// 子目录列举结果，[readable] 为 false 表示无权限读取。
+class SubDirectoryResult {
+  const SubDirectoryResult({required this.readable, required this.dirs});
+
+  final bool readable;
+  final List<SubDirectory> dirs;
+
+  factory SubDirectoryResult.fromMap(Map<dynamic, dynamic> map) =>
+      SubDirectoryResult(
+        readable: map['readable'] == true,
+        dirs: (map['dirs'] as List<dynamic>? ?? [])
+            .whereType<Map<dynamic, dynamic>>()
+            .map(SubDirectory.fromMap)
+            .toList(),
+      );
+}

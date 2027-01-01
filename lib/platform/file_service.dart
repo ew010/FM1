@@ -7,7 +7,7 @@ import 'package:batch_mover/platform/desktop_file_service.dart';
 /// 跨平台文件操作抽象。
 ///
 /// 桌面端（Windows/Linux/macOS）使用 dart:io；
-/// Android 端使用 Storage Access Framework (SAF) 通过 MethodChannel 访问。
+/// Android 端通过 MethodChannel 提供 SAF 与「所有文件访问权限」双模式。
 abstract class FileService {
   /// 当前平台能否提供真实的文件创建时间。
   bool get supportsCreationTime;
@@ -49,6 +49,23 @@ abstract class FileService {
 
   /// 保存源/目标目录以便下次启动恢复。
   Future<void> saveDirectories({String? source, String? target});
+
+  /// 是否支持 App 内目录浏览（Android 文件模式）。
+  bool get supportsInAppPicker => false;
+
+  /// 是否已具备应用内浏览与直接文件操作所需权限。
+  Future<bool> hasFullStorageAccess() async => true;
+
+  /// 引导用户授予所需权限。
+  Future<void> requestFullStorageAccess() async {}
+
+  /// 获取可浏览的存储卷（内部存储 / 外置 SD 卡）。
+  Future<List<StorageVolume>> listStorageVolumes() =>
+      throw UnimplementedError('listStorageVolumes');
+
+  /// 列出某目录下的子目录。
+  Future<SubDirectoryResult> listSubDirectories(String path) =>
+      throw UnimplementedError('listSubDirectories');
 }
 
 class SavedDirectories {
