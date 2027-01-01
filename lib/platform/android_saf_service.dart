@@ -178,4 +178,15 @@ class AndroidSafService implements FileService {
       'target': target,
     });
   }
+
+  @override
+  Future<String?> loadSetting(String key) async {
+    final raw = await _channel.invokeMethod<String>('loadSetting', {'key': key});
+    return raw;
+  }
+
+  @override
+  Future<void> saveSetting(String key, String? value) async {
+    await _channel.invokeMethod('saveSetting', {'key': key, 'value': value});
+  }
 }

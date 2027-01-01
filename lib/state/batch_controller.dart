@@ -2,12 +2,20 @@ import 'package:flutter/foundation.dart';
 
 import 'package:batch_mover/models.dart';
 import 'package:batch_mover/platform/file_service.dart';
+import 'package:batch_mover/state/command_store.dart';
 
 /// 维护目录、排序、分批、处理（移动/复制/删除）、跳过与撤销的完整状态。
 class BatchController extends ChangeNotifier {
-  BatchController(this.service);
+  BatchController(this.service) : commandStore = CommandStore(service);
 
   final FileService service;
+  final CommandStore commandStore;
+
+  /// 由已保存命令累计的已处理批次数，用于跨会话延续批次号。
+  int batchOffset = 0;
+
+  /// 当前绑定的处理命令 id。
+  String? activeCommandId;
 
   String? sourceDir;
   String? targetDir;
@@ -48,8 +56,8 @@ class BatchController extends ChangeNotifier {
   int get processedCount =>
       history.fold<int>(0, (sum, r) => sum + r.entries.length);
 
-  /// 已经翻过去的批次数（含已处理与已跳过），用于计算当前批次号。
-  int get batchesDone => history.length + batchesSkipped;
+  /// 已经翻过去的批次数（含命令累计、已处理与已跳过），用于计算当前批次号。
+  int get batchesDone => batchOffset + history.length + batchesSkipped;
 
   int get remainingBatches =>
       pending.isEmpty ? 0 : (pending.length + batchSize - 1) ~/ batchSize;
@@ -77,12 +85,162 @@ class BatchController extends ChangeNotifier {
   bool get canUndo => history.isNotEmpty && history.last.action != BatchAction.delete;
 
   Future<void> init() async {
+    await commandStore.load();
     final saved = await service.loadSavedDirectories();
     sourceDir = saved.source;
     targetDir = saved.target;
+    // 启动时若存在与当前目录匹配的命令，自动延续它的累计批次号。
+    _bindMatchingCommand();
     notifyListeners();
     if (sourceDir != null) {
       await loadSource(showToast: false);
+    }
+  }
+
+  void _bindMatchingCommand() {
+    final src = sourceDir;
+    if (src == null) return;
+    for (final cmd in commandStore.commands) {
+      if (cmd.sourceDir == src && cmd.targetDir == targetDir) {
+        activeCommandId = cmd.id;
+        batchOffset = cmd.batchCount;
+        return;
+      }
+    }
+  }
+
+  /// 根据当前配置构造命令指纹与名称。
+  String _currentCommandId() => ProcessCommand.fingerprint(
+        sourceDir: sourceDir ?? '',
+        targetDir: action == BatchAction.delete ? null : targetDir,
+        action: action,
+        sortField: sortField,
+        sortOrder: sortOrder,
+        batchSize: batchSize,
+        conflictPolicy: conflictPolicy,
+        includeSubfolders: includeSubfolders,
+      );
+
+  String _currentCommandName() {
+    final src = displayName(sourceDir ?? '');
+    final dst = displayName(targetDir ?? '');
+    return action == BatchAction.delete
+        ? '${action.label} · $src'
+        : '$src → $dst · ${action.label}';
+  }
+
+  String displayName(String dirId) {
+    if (dirId.isEmpty) return '未选择';
+    final name = service.displayName(dirId);
+    return name.isEmpty ? dirId : name;
+  }
+
+  /// 手动将当前配置保存为处理命令（不改变累计批次数）。
+  Future<ProcessCommand?> saveCurrentCommand() async {
+    final src = sourceDir;
+    if (src == null) return null;
+    final id = _currentCommandId();
+    final existing = commandStore.commands
+        .where((c) => c.id == id)
+        .firstOrNull;
+    final command = ProcessCommand(
+      id: id,
+      name: _currentCommandName(),
+      sourceDir: src,
+      targetDir: action == BatchAction.delete ? null : targetDir,
+      action: action,
+      sortField: sortField,
+      sortOrder: sortOrder,
+      batchSize: batchSize,
+      conflictPolicy: conflictPolicy,
+      includeSubfolders: includeSubfolders,
+      batchCount: existing?.batchCount ?? batchOffset,
+    );
+    final saved = await commandStore.upsert(command);
+    activeCommandId = saved.id;
+    notice = '已保存处理命令「${saved.name}」';
+    notifyListeners();
+    return saved;
+  }
+
+  /// 一键应用已保存命令：填充全部配置并从累计批次的下一批继续。
+  Future<void> applyCommand(ProcessCommand command) async {
+    sourceDir = command.sourceDir;
+    targetDir = command.targetDir;
+    action = command.action;
+    sortField = command.sortField;
+    sortOrder = command.sortOrder;
+    batchSize = command.batchSize;
+    conflictPolicy = command.conflictPolicy;
+    includeSubfolders = command.includeSubfolders;
+    batchOffset = command.batchCount;
+    activeCommandId = command.id;
+    await service.saveDirectories(source: sourceDir, target: targetDir);
+    await loadSource(showToast: false);
+    notice = '已应用命令「${command.name}」，从第 ${batchesDone + 1} 批继续';
+    notifyListeners();
+  }
+
+  /// 删除一条已保存命令。
+  Future<void> removeCommand(String id) async {
+    await commandStore.remove(id);
+    if (activeCommandId == id) {
+      activeCommandId = null;
+      batchOffset = 0;
+    }
+    notice = '已删除处理命令';
+    notifyListeners();
+  }
+
+  /// 重置当前命令的累计批次号，回到第 1 批并重新扫描。
+  Future<void> resetBatchCount() async {
+    final id = activeCommandId;
+    if (id != null) {
+      await commandStore.setBatchCount(id, 0);
+    }
+    batchOffset = 0;
+    history.clear();
+    batchesSkipped = 0;
+    skipped.clear();
+    excludedIds.clear();
+    await loadSource(showToast: false);
+    notice = '处理批次已重置，从第 1 批开始';
+    notifyListeners();
+  }
+
+  /// 重置指定命令的累计批次号；若是当前命令则同步重置界面。
+  Future<void> resetCommandBatch(String id) async {
+    await commandStore.setBatchCount(id, 0);
+    if (activeCommandId == id) {
+      await resetBatchCount();
+    } else {
+      notice = '已重置该命令的处理批次';
+      notifyListeners();
+    }
+  }
+
+  /// 每翻过一批后自动保存/更新命令，并让累计批次号自动加一。
+  Future<void> _recordCommandProgress() async {
+    final src = sourceDir;
+    if (src == null) return;
+    final command = ProcessCommand(
+      id: _currentCommandId(),
+      name: _currentCommandName(),
+      sourceDir: src,
+      targetDir: action == BatchAction.delete ? null : targetDir,
+      action: action,
+      sortField: sortField,
+      sortOrder: sortOrder,
+      batchSize: batchSize,
+      conflictPolicy: conflictPolicy,
+      includeSubfolders: includeSubfolders,
+      batchCount: batchesDone,
+    );
+    try {
+      final saved = await commandStore.upsert(command);
+      activeCommandId = saved.id;
+    } catch (_) {
+      // 命令保存失败不影响文件处理主流程。
     }
   }
 
@@ -249,7 +407,7 @@ class BatchController extends ChangeNotifier {
 
       if (succeededEntries.isNotEmpty) {
         history.add(BatchRecord(
-          batchNumber: history.length + 1,
+          batchNumber: batchesDone + 1,
           action: action,
           sourceDir: src ?? '',
           targetDir: dst ?? '',
@@ -272,6 +430,7 @@ class BatchController extends ChangeNotifier {
       if (errors.isNotEmpty) {
         error = errors.take(3).join('\n');
       }
+      await _recordCommandProgress();
       return notice;
     } catch (e) {
       error = '${action.label}失败：$e';
@@ -296,6 +455,7 @@ class BatchController extends ChangeNotifier {
     notice = pending.isEmpty
         ? '已跳过 ${batch.length} 个文件，全部处理完成'
         : '已跳过 ${batch.length} 个文件，进入第 ${batchesDone + 1} 批';
+    _recordCommandProgress();
     notifyListeners();
   }
 
@@ -375,10 +535,5 @@ class BatchController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void resetAll() {
-    history.clear();
-    skipped.clear();
-    excludedIds.clear();
-    loadSource();
-  }
+  Future<void> resetAll() => resetBatchCount();
 }

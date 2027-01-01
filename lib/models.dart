@@ -308,3 +308,100 @@ class SubDirectoryResult {
             .toList(),
       );
 }
+
+/// 保存下来的「处理命令」：一键恢复全部配置，并记录累计已处理批次数。
+class ProcessCommand {
+  ProcessCommand({
+    required this.id,
+    required this.name,
+    required this.sourceDir,
+    this.targetDir,
+    required this.action,
+    required this.sortField,
+    required this.sortOrder,
+    required this.batchSize,
+    required this.conflictPolicy,
+    required this.includeSubfolders,
+    this.batchCount = 0,
+    this.updatedAt = 0,
+  });
+
+  final String id;
+  final String name;
+  final String sourceDir;
+  final String? targetDir;
+  final BatchAction action;
+  final SortField sortField;
+  final SortOrder sortOrder;
+  final int batchSize;
+  final ConflictPolicy conflictPolicy;
+  final bool includeSubfolders;
+
+  /// 该命令累计已翻过的批次数；下次点击命令时从 batchCount + 1 批继续。
+  int batchCount;
+  int updatedAt;
+
+  /// 根据配置生成稳定 id，用于自动保存时去重。
+  static String fingerprint({
+    required String sourceDir,
+    String? targetDir,
+    required BatchAction action,
+    required SortField sortField,
+    required SortOrder sortOrder,
+    required int batchSize,
+    required ConflictPolicy conflictPolicy,
+    required bool includeSubfolders,
+  }) =>
+      [
+        sourceDir,
+        targetDir ?? '',
+        action.name,
+        sortField.name,
+        sortOrder.name,
+        '$batchSize',
+        conflictPolicy.name,
+        includeSubfolders ? '1' : '0',
+      ].join('|');
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'name': name,
+        'sourceDir': sourceDir,
+        'targetDir': targetDir,
+        'action': action.name,
+        'sortField': sortField.name,
+        'sortOrder': sortOrder.name,
+        'batchSize': batchSize,
+        'conflictPolicy': conflictPolicy.name,
+        'includeSubfolders': includeSubfolders,
+        'batchCount': batchCount,
+        'updatedAt': updatedAt,
+      };
+
+  factory ProcessCommand.fromMap(Map<dynamic, dynamic> map) => ProcessCommand(
+        id: map['id'] as String? ?? '',
+        name: map['name'] as String? ?? '处理命令',
+        sourceDir: map['sourceDir'] as String? ?? '',
+        targetDir: map['targetDir'] as String?,
+        action: BatchAction.values.firstWhere(
+          (v) => v.name == map['action'],
+          orElse: () => BatchAction.move,
+        ),
+        sortField: SortField.values.firstWhere(
+          (v) => v.name == map['sortField'],
+          orElse: () => SortField.name,
+        ),
+        sortOrder: SortOrder.values.firstWhere(
+          (v) => v.name == map['sortOrder'],
+          orElse: () => SortOrder.ascending,
+        ),
+        batchSize: (map['batchSize'] as num?)?.toInt() ?? 20,
+        conflictPolicy: ConflictPolicy.values.firstWhere(
+          (v) => v.name == map['conflictPolicy'],
+          orElse: () => ConflictPolicy.rename,
+        ),
+        includeSubfolders: map['includeSubfolders'] == true,
+        batchCount: (map['batchCount'] as num?)?.toInt() ?? 0,
+        updatedAt: (map['updatedAt'] as num?)?.toInt() ?? 0,
+      );
+}

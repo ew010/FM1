@@ -169,12 +169,31 @@ class MemoryFileService extends FileService {
     return restored;
   }
 
-  @override
-  Future<SavedDirectories> loadSavedDirectories() async =>
-      const SavedDirectories(null, null);
+  final Map<String, String> settings = <String, String>{};
+  String? savedSource;
+  String? savedTarget;
 
   @override
-  Future<void> saveDirectories({String? source, String? target}) async {}
+  Future<SavedDirectories> loadSavedDirectories() async =>
+      SavedDirectories(savedSource, savedTarget);
+
+  @override
+  Future<void> saveDirectories({String? source, String? target}) async {
+    if (source != null) savedSource = source;
+    if (target != null) savedTarget = target;
+  }
+
+  @override
+  Future<String?> loadSetting(String key) async => settings[key];
+
+  @override
+  Future<void> saveSetting(String key, String? value) async {
+    if (value == null) {
+      settings.remove(key);
+    } else {
+      settings[key] = value;
+    }
+  }
 }
 
 void main() {

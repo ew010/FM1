@@ -50,6 +50,12 @@ abstract class FileService {
   /// 保存源/目标目录以便下次启动恢复。
   Future<void> saveDirectories({String? source, String? target});
 
+  /// 读取任意持久化字符串设置（用于保存处理命令等）。
+  Future<String?> loadSetting(String key) async => null;
+
+  /// 保存任意持久化字符串设置；[value] 为 null 时删除。
+  Future<void> saveSetting(String key, String? value) async {}
+
   /// 是否支持 App 内目录浏览（Android 文件模式）。
   bool get supportsInAppPicker => false;
 

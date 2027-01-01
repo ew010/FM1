@@ -24,7 +24,9 @@ class BatchView extends StatelessWidget {
     final batch = controller.currentBatch;
     final selected = controller.selectedBatch;
     final batchNumber = controller.batchesDone + 1;
-    final totalBatches = controller.remainingBatches + controller.batchesDone;
+    final totalBatches = controller.remainingBatches +
+        controller.history.length +
+        controller.batchesSkipped;
     final theme = Theme.of(context);
 
     return Card(
@@ -57,6 +59,10 @@ class BatchView extends StatelessWidget {
                           onPressed: controller.deselectAll,
                           child: const Text('全不选'),
                         ),
+                        if (_resetBatchButton() != null) ...[
+                          const SizedBox(width: 4),
+                          _resetBatchButton()!,
+                        ],
                       ],
                     ],
                   )
@@ -71,7 +77,7 @@ class BatchView extends StatelessWidget {
                             child: Text(
                               batch.isEmpty
                                   ? '没有更多待处理文件'
-                                  : '共 $totalBatches 批 · 本批 ${batch.length} 个',
+                                  : '共 $totalBatches 批 · 本批 ${batch.length} 个 · 已选 ${selected.length} 个',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: theme.textTheme.bodyMedium?.copyWith(
@@ -103,11 +109,8 @@ class BatchView extends StatelessWidget {
                               child: const Text('全不选'),
                             ),
                             const Spacer(),
-                            Text(
-                              '已选 ${selected.length} 个',
-                              style: TextStyle(
-                                  fontSize: 12, color: Colors.grey.shade500),
-                            ),
+                            if (_resetBatchButton() != null)
+                              _resetBatchButton()!,
                           ],
                         ),
                       ],
@@ -128,6 +131,19 @@ class BatchView extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+
+  Widget? _resetBatchButton() {
+    if (controller.batchesDone == 0 || controller.busy) return null;
+    return TextButton.icon(
+      onPressed: controller.resetBatchCount,
+      style: TextButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        minimumSize: const Size(0, 32),
+      ),
+      icon: const Icon(Icons.restart_alt_rounded, size: 16),
+      label: const Text('重置批次'),
     );
   }
 

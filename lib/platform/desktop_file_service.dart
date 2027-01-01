@@ -8,9 +8,11 @@ import 'package:batch_mover/platform/file_service.dart';
 class DesktopFileService extends FileService {
   DesktopFileService() {
     _settingsFile = File(_settingsPath);
+    _extraFile = File(_settingsPath.replaceFirst('settings.json', 'settings_extra.json'));
   }
 
   late final File _settingsFile;
+  late final File _extraFile;
 
   static String get _homeDir =>
       Platform.environment['USERPROFILE'] ??
@@ -389,6 +391,37 @@ foreach (\$p in @($listLiteral)) {
       };
       _settingsFile.parent.createSync(recursive: true);
       _settingsFile.writeAsStringSync(jsonEncode(map));
+    } catch (_) {
+      // 设置保存失败不影响主流程。
+    }
+  }
+
+  @override
+  Future<String?> loadSetting(String key) async {
+    try {
+      if (!_extraFile.existsSync()) return null;
+      final map = jsonDecode(_extraFile.readAsStringSync()) as Map<String, dynamic>;
+      return map[key] as String?;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> saveSetting(String key, String? value) async {
+    try {
+      final map = <String, dynamic>{};
+      if (_extraFile.existsSync()) {
+        final decoded = jsonDecode(_extraFile.readAsStringSync());
+        if (decoded is Map<String, dynamic>) map.addAll(decoded);
+      }
+      if (value == null) {
+        map.remove(key);
+      } else {
+        map[key] = value;
+      }
+      _extraFile.parent.createSync(recursive: true);
+      _extraFile.writeAsStringSync(jsonEncode(map));
     } catch (_) {
       // 设置保存失败不影响主流程。
     }

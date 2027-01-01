@@ -63,6 +63,18 @@ class MainActivity : FlutterActivity() {
             "restoreFiles" -> restoreFiles(call, result)
             "loadSavedDirectories" -> loadSavedDirectories(result)
             "saveDirectories" -> saveDirectories(call, result)
+            "loadSetting" -> result.success(
+                getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .getString(call.argument<String>("key"), null)
+            )
+            "saveSetting" -> {
+                val key = call.argument<String>("key")
+                val value = call.argument<String>("value")
+                val editor = getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                if (value == null) editor.remove(key) else editor.putString(key, value)
+                editor.apply()
+                result.success(null)
+            }
             "hasFullStorageAccess" -> result.success(StorageVolumes.hasAllFilesAccess(this))
             "requestFullStorageAccess" -> requestFullStorageAccess(result)
             "listStorageVolumes" -> listStorageVolumes(result)
