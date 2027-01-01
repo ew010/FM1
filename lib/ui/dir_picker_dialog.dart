@@ -190,28 +190,29 @@ class _DirPickerDialogState extends State<_DirPickerDialog> {
       builder: (dialogContext) => AlertDialog(
         title: const Text('该目录不可写'),
         content: Text(
-          '无法向「${_displayPath(_current)}」写入文件。请确认已开启'
-          '「所有文件访问权限」，或改用系统目录选择器授权该目录。',
+          '无法向「${_displayPath(_current)}」写入文件。'
+          '部分 Android 版本会限制 App 直接写入内部存储目录，'
+          '推荐使用系统目录选择器授权该目录后再执行复制/移动。',
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(),
             child: const Text('返回'),
           ),
-          TextButton.icon(
+          TextButton(
+            onPressed: () {
+              Navigator.of(dialogContext).pop();
+              Navigator.of(context).pop(_current);
+            },
+            child: const Text('仍然选择'),
+          ),
+          FilledButton.icon(
             onPressed: () {
               Navigator.of(dialogContext).pop();
               _useSystemPicker();
             },
             icon: const Icon(Icons.folder_shared_outlined, size: 18),
             label: const Text('系统选择器'),
-          ),
-          FilledButton(
-            onPressed: () {
-              Navigator.of(dialogContext).pop();
-              Navigator.of(context).pop(_current);
-            },
-            child: const Text('仍然选择'),
           ),
         ],
       ),
@@ -281,14 +282,15 @@ class _DirPickerDialogState extends State<_DirPickerDialog> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('需要「所有文件访问权限」',
+                      Text('需要存储访问权限',
                           style: TextStyle(
                               fontWeight: FontWeight.w700,
                               color: Colors.amber.shade900)),
                       const SizedBox(height: 4),
                       Text(
-                        '授权后可在 App 内直接浏览内部存储与外置 SD 卡，'
-                        '并支持移动、复制、删除文件；也可改用系统目录选择器。',
+                        'Android 11 及以上需开启「所有文件访问权限」，'
+                        'Android 10 及以下需授予存储读写权限。授权后可在 App 内直接浏览'
+                        '内部存储与外置 SD 卡；也可改用系统目录选择器。',
                         style: TextStyle(
                             fontSize: 12, color: Colors.amber.shade900),
                       ),
@@ -403,7 +405,7 @@ class _DirPickerDialogState extends State<_DirPickerDialog> {
                         child: Text(
                           _readable
                               ? '此目录下没有子目录，可直接选择当前目录'
-                              : '无法读取此目录，请确认已授予「所有文件访问权限」',
+                              : '无法读取此目录，请确认已授予存储访问权限',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                               fontSize: 13, color: theme.hintColor),

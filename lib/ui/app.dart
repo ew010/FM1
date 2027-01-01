@@ -104,6 +104,21 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  Future<void> _pickTargetWithSystemPicker() async {
+    final picked = await controller.service.pickDirectory();
+    if (picked == null || !mounted) return;
+    await controller.setTargetDir(picked);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(
+        content: Text('已通过系统选择器授权目标目录，正在重试本批'),
+        behavior: SnackBarBehavior.floating,
+        duration: Duration(seconds: 2),
+      ));
+    await _processBatch();
+  }
+
   Future<void> _processBatch() async {
     if (controller.action == BatchAction.delete) {
       final count = controller.selectedBatch.length;
@@ -324,21 +339,47 @@ class _HomePageState extends State<HomePage> {
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(color: Colors.red.shade200),
               ),
-              child: Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(Icons.error_outline_rounded, color: Colors.red.shade700, size: 18),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      controller.error!,
-                      style: TextStyle(color: Colors.red.shade800, fontSize: 13),
+                  Row(
+                    children: [
+                      Icon(Icons.error_outline_rounded,
+                          color: Colors.red.shade700, size: 18),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          controller.error!,
+                          style:
+                              TextStyle(color: Colors.red.shade800, fontSize: 13),
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close, size: 16),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: controller.clearError,
+                      ),
+                    ],
+                  ),
+                  if (Platform.isAndroid &&
+                      controller.error!.contains('TRANSFER_FAILED')) ...[
+                    const SizedBox(height: 4),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton.icon(
+                        onPressed: controller.busy
+                            ? null
+                            : _pickTargetWithSystemPicker,
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          minimumSize: const Size(0, 30),
+                          foregroundColor: Colors.red.shade800,
+                        ),
+                        icon: const Icon(Icons.folder_shared_outlined, size: 16),
+                        label: const Text('改用系统选择器授权目标目录'),
+                      ),
                     ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close, size: 16),
-                    visualDensity: VisualDensity.compact,
-                    onPressed: controller.clearError,
-                  ),
+                  ],
                 ],
               ),
             ),

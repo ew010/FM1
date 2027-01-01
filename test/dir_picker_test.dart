@@ -162,7 +162,7 @@ void main() {
     await tester.tap(find.text('打开'));
     await tester.pumpAndSettle();
 
-    expect(find.text('需要「所有文件访问权限」'), findsOneWidget);
+    expect(find.text('需要存储访问权限'), findsOneWidget);
     expect(find.text('去授权'), findsOneWidget);
     expect(find.text('改用系统选择器'), findsOneWidget);
   });
