@@ -16,7 +16,7 @@ class BatchMoverApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: '分批归档 · Batch Mover',
+      title: 'FM1',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
@@ -184,7 +184,7 @@ class _HomePageState extends State<HomePage> {
               children: [
                 Icon(Icons.move_to_inbox_rounded),
                 SizedBox(width: 10),
-                Text('分批归档'),
+                Text('FM1'),
               ],
             ),
             actions: [

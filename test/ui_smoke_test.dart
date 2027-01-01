@@ -7,7 +7,7 @@ void main() {
     await tester.pumpWidget(const BatchMoverApp());
     await tester.pumpAndSettle();
 
-    expect(find.text('分批归档'), findsOneWidget);
+    expect(find.text('FM1'), findsOneWidget);
     expect(find.text('源目录'), findsOneWidget);
     expect(find.text('目标目录'), findsOneWidget);
     expect(find.text('排序方式'), findsOneWidget);
