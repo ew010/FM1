@@ -341,4 +341,40 @@ void main() {
     expect(c.processedCount, 2);
     expect(c.skipped.length, 3);
   });
+
+  test('剩余批次按向上取整计算，不会多算一批', () async {
+    final service = MemoryFileService();
+    service.dirs['src'] = List.generate(
+      14,
+      (i) => FileEntry(
+        id: 'src/f${i + 1}.txt',
+        name: 'f${i + 1}.txt',
+        size: 100,
+        createdAtMs: i * 1000,
+        modifiedAtMs: i * 1000,
+      ),
+    );
+    final c = BatchController(service)
+      ..sourceDir = 'src'
+      ..targetDir = 'dst'
+      ..batchSize = 50;
+    await c.loadSource();
+
+    expect(c.pending.length, 14);
+    expect(c.remainingBatches, 1);
+    expect(c.currentBatch.length, 14);
+    expect(c.batchesDone + c.remainingBatches, 1);
+
+    c.setBatchSize(8);
+    expect(c.remainingBatches, 2);
+    c.setBatchSize(4);
+    expect(c.remainingBatches, 4);
+    c.setBatchSize(7);
+    expect(c.remainingBatches, 2);
+
+    await c.processCurrentBatch();
+    expect(c.pending.length, 7);
+    expect(c.remainingBatches, 1);
+    expect(c.batchesDone, 1);
+  });
 }

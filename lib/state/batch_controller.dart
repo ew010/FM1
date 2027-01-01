@@ -52,7 +52,7 @@ class BatchController extends ChangeNotifier {
   int get batchesDone => history.length + batchesSkipped;
 
   int get remainingBatches =>
-      pending.isEmpty ? 0 : ((pending.length + batchSize - 1) / batchSize).ceil();
+      pending.isEmpty ? 0 : (pending.length + batchSize - 1) ~/ batchSize;
 
   List<FileEntry> get currentBatch =>
       pending.isEmpty ? const [] : pending.take(batchSize).toList();
