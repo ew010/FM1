@@ -8,6 +8,7 @@ import 'package:batch_mover/platform/file_service.dart';
 import 'package:batch_mover/ui/dir_picker_dialog.dart';
 import 'package:batch_mover/state/batch_controller.dart';
 import 'package:batch_mover/ui/batch_view.dart';
+import 'package:batch_mover/ui/commands_dialog.dart';
 import 'package:batch_mover/ui/history_panel.dart';
 import 'package:batch_mover/ui/setup_panel.dart';
 
@@ -194,6 +195,19 @@ class _HomePageState extends State<HomePage> {
         autofocus: true,
         child: Scaffold(
           appBar: AppBar(
+            leading: Center(
+              child: TextButton.icon(
+                onPressed: () => showCommandsDialog(context, controller),
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  minimumSize: const Size(0, 36),
+                ),
+                icon: const Icon(Icons.more_horiz_rounded, size: 20),
+                label: const Text('更多',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+              ),
+            ),
+            leadingWidth: 82,
             title: Row(
               mainAxisSize: MainAxisSize.min,
               children: [

@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:batch_mover/models.dart';
 import 'package:batch_mover/state/batch_controller.dart';
-import 'package:batch_mover/ui/setup_panel.dart';
+import 'package:batch_mover/ui/commands_dialog.dart';
 
 import 'batch_controller_test.dart';
 
@@ -102,7 +102,7 @@ void main() {
     expect(restarted.batchesDone, 2);
   });
 
-  testWidgets('处理命令卡片支持点击填充与重置批次', (tester) async {
+  testWidgets('更多入口打开命令列表，支持点击填充与重置批次', (tester) async {
     final service = MemoryFileService();
     final c = BatchController(service)
       ..sourceDir = 'src'
@@ -118,24 +118,32 @@ void main() {
 
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
-        body: SetupPanel(
-          controller: c,
-          onPickDirectory: ({required bool isSource}) async {},
+        body: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showCommandsDialog(context, c),
+            child: const Text('更多'),
+          ),
         ),
       ),
     ));
     await tester.pumpAndSettle();
 
+    expect(find.text('处理命令'), findsNothing); // 主界面不再常驻命令卡片
+    await tester.tap(find.text('更多'));
+    await tester.pumpAndSettle();
+
     expect(find.text('处理命令'), findsOneWidget);
     expect(find.textContaining('已处理 1 批'), findsOneWidget);
-    expect(find.text('重置批次'), findsNothing); // 尚未触发累计批次重置入口
 
     await tester.tap(find.textContaining('src → dst'));
     await tester.pumpAndSettle();
     expect(c.action, BatchAction.move);
     expect(c.batchSize, 2);
     expect(c.batchOffset, 1);
+    expect(find.text('处理命令'), findsNothing); // 填充后自动关闭
 
+    await tester.tap(find.text('更多'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('重置当前批次'));
     await tester.pumpAndSettle();
     expect(c.batchOffset, 0);

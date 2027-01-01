@@ -8,6 +8,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('FM1'), findsOneWidget);
+    expect(find.text('更多'), findsOneWidget);
+    expect(find.text('处理命令'), findsNothing);
     expect(find.text('源目录'), findsOneWidget);
     expect(find.text('目标目录'), findsOneWidget);
     expect(find.text('排序方式'), findsOneWidget);
