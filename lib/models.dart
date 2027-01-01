@@ -73,6 +73,17 @@ class FileEntry {
 
   String get formattedSize => formatBytes(size);
 
+  /// 手机窄屏使用的精简时间（月-日 时:分），避免挤占文件名空间。
+  String get formattedShortTime {
+    final ms = createdAtMs > 0 ? createdAtMs : modifiedAtMs;
+    if (ms <= 0) return '未知';
+    final dt = DateTime.fromMillisecondsSinceEpoch(ms);
+    return '${dt.month.toString().padLeft(2, '0')}-'
+        '${dt.day.toString().padLeft(2, '0')} '
+        '${dt.hour.toString().padLeft(2, '0')}:'
+        '${dt.minute.toString().padLeft(2, '0')}';
+  }
+
   String get formattedTime {
     final ms = createdAtMs > 0 ? createdAtMs : modifiedAtMs;
     if (ms <= 0) return '未知';

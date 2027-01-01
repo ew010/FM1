@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:batch_mover/models.dart';
 import 'package:batch_mover/platform/file_service.dart';
 import 'package:batch_mover/state/batch_controller.dart';
+import 'package:batch_mover/ui/app.dart';
 import 'package:batch_mover/ui/batch_view.dart';
 import 'package:batch_mover/ui/history_panel.dart';
 
@@ -134,5 +135,68 @@ void main() {
     expect(find.text('下一批预览（2 个）'), findsOneWidget);
     expect(find.text('• item_7.txt'), findsOneWidget);
     expect(find.text('• item_8.txt'), findsOneWidget);
+  });
+
+  testWidgets('手机窄屏下当前批次文件名拥有足够宽度且无溢出', (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final longName = '2026年第一季度项目资料归档_最终确认版_v3.pdf';
+    final service = _DisplayService();
+    service.files = [
+      FileEntry(
+        id: 'src/$longName',
+        name: longName,
+        size: 1024 * 1024,
+        createdAtMs: 1000,
+        modifiedAtMs: 1000,
+        parentId: 'src',
+      ),
+    ];
+    final controller = BatchController(service)
+      ..sourceDir = 'src'
+      ..targetDir = 'dst'
+      ..batchSize = 10;
+    await controller.loadSource();
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: BatchView(
+          controller: controller,
+          onProcess: () async {},
+          onSkip: () {},
+          onUndo: () async {},
+          isWide: false,
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text(longName), findsOneWidget);
+    final nameWidth = tester.getSize(find.text(longName)).width;
+    // 窄屏下文件名应占大部分可用宽度，而不是被右侧元信息挤到几十像素
+    expect(nameWidth, greaterThan(180));
+    // 时间与大小下沉到副标题，不再作为 trailing 抢占文件名空间
+    expect(find.text('1.0 MB'), findsOneWidget);
+    expect(find.text('跳过本批'), findsOneWidget);
+  });
+
+  testWidgets('完整主界面在 360dp 手机宽度下无横向溢出', (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(const BatchMoverApp());
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
   });
 }

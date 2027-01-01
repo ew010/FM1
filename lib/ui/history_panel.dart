@@ -15,7 +15,7 @@ class HistoryPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Drawer(
-      width: 400,
+      width: (MediaQuery.of(context).size.width * 0.92).clamp(0.0, 400.0),
       child: DefaultTabController(
         length: 2,
         child: Column(
@@ -122,7 +122,7 @@ class HistoryPanel extends StatelessWidget {
                         Expanded(
                           child: Text(
                             e.name,
-                            maxLines: 1,
+                            maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                                 fontSize: 12, color: Colors.grey.shade600),
@@ -148,7 +148,7 @@ class HistoryPanel extends StatelessWidget {
                           Expanded(
                             child: Text(
                               e.name,
-                              maxLines: 1,
+                              maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                   fontSize: 12, color: Colors.grey.shade400),

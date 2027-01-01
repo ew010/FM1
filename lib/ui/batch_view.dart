@@ -32,47 +32,87 @@ class BatchView extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 18, 20, 12),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF4F46E5).withOpacity(0.10),
-                    borderRadius: BorderRadius.circular(20),
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
+            child: isWide
+                ? Row(
+                    children: [
+                      _buildBatchBadge(batch.isEmpty, batchNumber),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          batch.isEmpty
+                              ? '没有更多待处理文件'
+                              : '共 $totalBatches 批 · 本批 ${batch.length} 个 · 已选 ${selected.length} 个',
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: Colors.grey.shade600,
+                          ),
+                        ),
+                      ),
+                      if (batch.isNotEmpty) ...[
+                        TextButton(
+                          onPressed: controller.selectAll,
+                          child: const Text('全选'),
+                        ),
+                        TextButton(
+                          onPressed: controller.deselectAll,
+                          child: const Text('全不选'),
+                        ),
+                      ],
+                    ],
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          _buildBatchBadge(batch.isEmpty, batchNumber),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              batch.isEmpty
+                                  ? '没有更多待处理文件'
+                                  : '共 $totalBatches 批 · 本批 ${batch.length} 个',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: Colors.grey.shade600,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (batch.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            TextButton(
+                              onPressed: controller.selectAll,
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(horizontal: 8),
+                                minimumSize: const Size(0, 32),
+                              ),
+                              child: const Text('全选'),
+                            ),
+                            TextButton(
+                              onPressed: controller.deselectAll,
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(horizontal: 8),
+                                minimumSize: const Size(0, 32),
+                              ),
+                              child: const Text('全不选'),
+                            ),
+                            const Spacer(),
+                            Text(
+                              '已选 ${selected.length} 个',
+                              style: TextStyle(
+                                  fontSize: 12, color: Colors.grey.shade500),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ],
                   ),
-                  child: Text(
-                    batch.isEmpty ? '已完成' : '第 $batchNumber 批',
-                    style: const TextStyle(
-                      color: Color(0xFF4F46E5),
-                      fontWeight: FontWeight.bold,
-                      fontSize: 13,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    batch.isEmpty
-                        ? '没有更多待处理文件'
-                        : '共 $totalBatches 批 · 本批 ${batch.length} 个 · 已选 ${selected.length} 个',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: Colors.grey.shade600,
-                    ),
-                  ),
-                ),
-                if (batch.isNotEmpty) ...[
-                  TextButton(
-                    onPressed: controller.selectAll,
-                    child: const Text('全选'),
-                  ),
-                  TextButton(
-                    onPressed: controller.deselectAll,
-                    child: const Text('全不选'),
-                  ),
-                ],
-              ],
-            ),
           ),
           if (batch.isEmpty)
             isWide
@@ -87,6 +127,24 @@ class BatchView extends StatelessWidget {
             _buildActionBar(context, selected.length),
           ],
         ],
+      ),
+    );
+  }
+
+  Widget _buildBatchBadge(bool empty, int batchNumber) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: const Color(0xFF4F46E5).withOpacity(0.10),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
+        empty ? '已完成' : '第 $batchNumber 批',
+        style: const TextStyle(
+          color: Color(0xFF4F46E5),
+          fontWeight: FontWeight.bold,
+          fontSize: 13,
+        ),
       ),
     );
   }
@@ -145,15 +203,38 @@ class BatchView extends StatelessWidget {
   Widget _buildFileList(BuildContext context, List<FileEntry> batch) {
     final highlightTime = controller.sortField == SortField.created;
     final highlightSize = controller.sortField == SortField.size;
+    final compact = !isWide;
     return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-      shrinkWrap: !isWide,
-      physics: isWide ? null : const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+      shrinkWrap: compact,
+      physics: compact ? const NeverScrollableScrollPhysics() : null,
       itemCount: batch.length,
       separatorBuilder: (_, __) => const SizedBox(height: 6),
       itemBuilder: (context, index) {
         final entry = batch[index];
         final checked = !controller.excludedIds.contains(entry.id);
+        final metaRow = Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              fit: FlexFit.loose,
+              child: _MetaLabel(
+                text: compact ? entry.formattedShortTime : entry.formattedTime,
+                highlight: highlightTime,
+                icon: Icons.schedule_rounded,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Flexible(
+              fit: FlexFit.loose,
+              child: _MetaLabel(
+                text: entry.formattedSize,
+                highlight: highlightSize,
+                icon: Icons.data_usage_rounded,
+              ),
+            ),
+          ],
+        );
         return Container(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(10),
@@ -169,11 +250,15 @@ class BatchView extends StatelessWidget {
                 borderRadius: BorderRadius.circular(10)),
             dense: true,
             visualDensity: VisualDensity.compact,
+            contentPadding: EdgeInsets.symmetric(
+              horizontal: compact ? 8 : 16,
+              vertical: 2,
+            ),
             leading: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 SizedBox(
-                  width: 28,
+                  width: compact ? 22 : 28,
                   child: Text(
                     (controller.totalDiscovered - controller.pending.length + index + 1)
                         .toString()
@@ -185,47 +270,66 @@ class BatchView extends StatelessWidget {
                     ),
                   ),
                 ),
-                Checkbox(
-                  value: checked,
-                  onChanged: (_) => controller.toggleExclude(entry.id),
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
+                compact
+                    ? Transform.scale(
+                        scale: 0.85,
+                        child: SizedBox(
+                          width: 34,
+                          height: 34,
+                          child: Checkbox(
+                            value: checked,
+                            onChanged: (_) => controller.toggleExclude(entry.id),
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                          ),
+                        ),
+                      )
+                    : Checkbox(
+                        value: checked,
+                        onChanged: (_) => controller.toggleExclude(entry.id),
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
               ],
             ),
+            // 手机窄屏：文件名占满整行、最多两行完整显示，时间与大小下沉到副标题
             title: Text(
               entry.name,
-              maxLines: 1,
+              maxLines: compact ? 2 : 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontWeight: FontWeight.w600,
-                fontSize: 14,
+                fontSize: compact ? 14 : 14,
                 color: checked ? Colors.grey.shade900 : Colors.grey.shade500,
               ),
             ),
-            subtitle: entry.relativePath.isNotEmpty
-                ? Text(
-                    entry.relativePath,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11, color: Colors.grey.shade400),
+            subtitle: compact
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (entry.relativePath.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 2),
+                          child: Text(
+                            entry.relativePath,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                fontSize: 11, color: Colors.grey.shade400),
+                          ),
+                        ),
+                      metaRow,
+                    ],
                   )
-                : null,
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _MetaLabel(
-                  text: entry.formattedTime,
-                  highlight: highlightTime,
-                  icon: Icons.schedule_rounded,
-                ),
-                const SizedBox(width: 12),
-                _MetaLabel(
-                  text: entry.formattedSize,
-                  highlight: highlightSize,
-                  icon: Icons.data_usage_rounded,
-                ),
-              ],
-            ),
+                : entry.relativePath.isNotEmpty
+                    ? Text(
+                        entry.relativePath,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11, color: Colors.grey.shade400),
+                      )
+                    : null,
+            trailing: compact ? null : metaRow,
             onTap: () => controller.toggleExclude(entry.id),
           ),
         );
@@ -283,7 +387,7 @@ class BatchView extends StatelessWidget {
                           padding: const EdgeInsets.only(bottom: 2),
                           child: Text(
                             '• ${entry.name}',
-                            maxLines: 1,
+                            maxLines: isWide ? 1 : 2,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                                 fontSize: 12, color: Colors.grey.shade600),
@@ -301,42 +405,63 @@ class BatchView extends StatelessWidget {
 
   Widget _buildActionBar(BuildContext context, int selectedCount) {
     final act = controller.action;
+    final primary = Tooltip(
+      message: '${act.label}选中的文件并自动进入下一批（桌面端可按 Enter）',
+      child: ElevatedButton.icon(
+        style: ElevatedButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
+          backgroundColor: act.color,
+          foregroundColor: Colors.white,
+        ),
+        onPressed: controller.canProcess ? onProcess : null,
+        icon: Icon(act.icon),
+        label: Text('${act.label}本批（$selectedCount 个）→'),
+      ),
+    );
+    final skipButton = OutlinedButton(
+      onPressed: controller.busy ? null : onSkip,
+      child: const Text('跳过本批'),
+    );
+    final undoButton = controller.canUndo
+        ? TextButton.icon(
+            onPressed: controller.busy ? null : onUndo,
+            icon: const Icon(Icons.undo_rounded, size: 17),
+            label: const Text('撤销上一批'),
+          )
+        : null;
     return Container(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: const BorderRadius.vertical(bottom: Radius.circular(16)),
         border: Border(top: BorderSide(color: Colors.grey.shade200)),
       ),
-      child: Row(
-        children: [
-          Tooltip(
-            message: '${act.label}选中的文件并自动进入下一批（桌面端可按 Enter）',
-            child: ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
-                backgroundColor: act.color,
-                foregroundColor: Colors.white,
-              ),
-              onPressed: controller.canProcess ? onProcess : null,
-              icon: Icon(act.icon),
-              label: Text('${act.label}本批（$selectedCount 个）→'),
+      child: isWide
+          ? Row(
+              children: [
+                primary,
+                const SizedBox(width: 10),
+                skipButton,
+                const Spacer(),
+                if (undoButton != null) undoButton,
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                primary,
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Expanded(child: skipButton),
+                    if (undoButton != null) ...[
+                      const SizedBox(width: 8),
+                      undoButton,
+                    ],
+                  ],
+                ),
+              ],
             ),
-          ),
-          const SizedBox(width: 10),
-          OutlinedButton(
-            onPressed: controller.busy ? null : onSkip,
-            child: const Text('跳过本批'),
-          ),
-          const Spacer(),
-          if (controller.canUndo)
-            TextButton.icon(
-              onPressed: controller.busy ? null : onUndo,
-              icon: const Icon(Icons.undo_rounded, size: 17),
-              label: const Text('撤销上一批'),
-            ),
-        ],
-      ),
     );
   }
 }
@@ -360,12 +485,16 @@ class _MetaLabel extends StatelessWidget {
       children: [
         Icon(icon, size: 13, color: color),
         const SizedBox(width: 3),
-        Text(
-          text,
-          style: TextStyle(
-            fontSize: 12,
-            color: color,
-            fontWeight: highlight ? FontWeight.w700 : FontWeight.normal,
+        Flexible(
+          child: Text(
+            text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 12,
+              color: color,
+              fontWeight: highlight ? FontWeight.w700 : FontWeight.normal,
+            ),
           ),
         ),
       ],

@@ -70,18 +70,10 @@ class _SetupPanelState extends State<SetupPanel> {
                           child: Padding(
                             padding: const EdgeInsets.only(right: 6),
                             child: ChoiceChip(
-                              label: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(act.icon,
-                                      size: 16,
-                                      color: c.action == act
-                                          ? act.color
-                                          : Colors.grey.shade600),
-                                  const SizedBox(width: 4),
-                                  Text(act.label),
-                                ],
-                              ),
+                              label: Text(act.label),
+                              labelPadding: const EdgeInsets.symmetric(
+                                  horizontal: 6),
+                              visualDensity: VisualDensity.compact,
                               selected: c.action == act,
                               selectedColor: act.color.withOpacity(0.14),
                               onSelected: (_) => c.setAction(act),
@@ -208,9 +200,13 @@ class _SetupPanelState extends State<SetupPanel> {
                 children: [
                   Text('批次设置', style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 10),
-                  Row(
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Expanded(
+                      SizedBox(
+                        width: 120,
                         child: TextField(
                           controller: _batchSizeInput,
                           keyboardType: TextInputType.number,
@@ -230,15 +226,11 @@ class _SetupPanelState extends State<SetupPanel> {
                           },
                         ),
                       ),
-                      const SizedBox(width: 10),
-                      ...[10, 20, 50, 100].map((n) => Padding(
-                            padding: const EdgeInsets.only(right: 4),
-                            child: ChoiceChip(
-                              label: Text('$n'),
-                              selected: c.batchSize == n,
-                              visualDensity: VisualDensity.compact,
-                              onSelected: (_) => c.setBatchSize(n),
-                            ),
+                      ...[10, 20, 50, 100].map((n) => ChoiceChip(
+                            label: Text('$n'),
+                            selected: c.batchSize == n,
+                            visualDensity: VisualDensity.compact,
+                            onSelected: (_) => c.setBatchSize(n),
                           )),
                     ],
                   ),
