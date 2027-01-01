@@ -26,6 +26,18 @@ abstract class FileService {
     required ConflictPolicy conflictPolicy,
   });
 
+  /// 将 [files] 从 [sourceDir] 复制到 [targetDir]，不改动源文件。
+  /// 返回的记录中 [MoveRecord.targetId] 为新建副本的标识。
+  Future<MoveBatchResult> copyFiles({
+    required String sourceDir,
+    required String targetDir,
+    required List<FileEntry> files,
+    required ConflictPolicy conflictPolicy,
+  });
+
+  /// 删除 [files]；桌面端优先移入回收站，Android SAF 为永久删除。
+  Future<DeleteBatchResult> deleteFiles(List<FileEntry> files);
+
   /// 撤销一批移动，把文件移回原目录，返回实际恢复结果。
   Future<List<MoveRecord>> restoreFiles(List<MoveRecord> records);
 

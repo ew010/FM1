@@ -3,7 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:batch_mover/models.dart';
 import 'package:batch_mover/platform/file_service.dart';
 
-/// 维护目录、排序、分批、移动、跳过与撤销的完整状态。
+/// 维护目录、排序、分批、处理（移动/复制/删除）、跳过与撤销的完整状态。
 class BatchController extends ChangeNotifier {
   BatchController(this.service);
 
@@ -16,6 +16,7 @@ class BatchController extends ChangeNotifier {
   SortOrder sortOrder = SortOrder.ascending;
   int batchSize = 20;
   ConflictPolicy conflictPolicy = ConflictPolicy.rename;
+  BatchAction action = BatchAction.move;
 
   /// 剩余待处理文件，始终按当前排序排列。
   List<FileEntry> pending = [];
@@ -33,11 +34,13 @@ class BatchController extends ChangeNotifier {
   String? notice;
   String? error;
 
-  int get totalDiscovered => pending.length +
+  int get totalDiscovered =>
+      pending.length +
       history.fold<int>(0, (sum, r) => sum + r.entries.length + r.skippedEntries.length) +
       skipped.length;
 
-  int get movedCount => history.fold<int>(0, (sum, r) => sum + r.records.length);
+  int get processedCount =>
+      history.fold<int>(0, (sum, r) => sum + r.entries.length);
 
   int get batchesDone => history.length;
 
@@ -54,6 +57,16 @@ class BatchController extends ChangeNotifier {
       pending.skip(batchSize).take(3).toList(growable: false);
 
   bool get isReady => sourceDir != null && targetDir != null;
+
+  bool get needsTargetDir => action != BatchAction.delete;
+
+  bool get canProcess =>
+      !busy &&
+      selectedBatch.isNotEmpty &&
+      (!needsTargetDir || isReady) &&
+      (action == BatchAction.delete || sourceDir != targetDir);
+
+  bool get canUndo => history.isNotEmpty && history.last.action != BatchAction.delete;
 
   Future<void> init() async {
     final saved = await service.loadSavedDirectories();
@@ -132,6 +145,12 @@ class BatchController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setAction(BatchAction value) {
+    if (action == value) return;
+    action = value;
+    notifyListeners();
+  }
+
   void toggleExclude(String id) {
     if (excludedIds.contains(id)) {
       excludedIds.remove(id);
@@ -151,33 +170,67 @@ class BatchController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 移动当前批次中选中的文件，未选中的放入「已跳过」，完成后自动进入下一批。
-  Future<String?> moveCurrentBatch() async {
+  /// 按当前动作处理本批选中文件，未选中的放入「已跳过」，完成后自动进入下一批。
+  Future<String?> processCurrentBatch() async {
     final src = sourceDir;
     final dst = targetDir;
-    if (src == null || dst == null) return '请先选择源目录和目标目录';
-    if (src == dst) return '源目录和目标目录不能相同';
+    if (action != BatchAction.delete && (src == null || dst == null)) {
+      return '请先选择源目录和目标目录';
+    }
+    if (action != BatchAction.delete && src == dst) {
+      return '源目录和目标目录不能相同';
+    }
     final batch = currentBatch;
     if (batch.isEmpty) return '没有待处理文件';
 
     final selected = selectedBatch;
-    if (selected.isEmpty) return '本批未选中任何文件，请勾选后再移动';
+    if (selected.isEmpty) return '本批未选中任何文件，请勾选后再${action.label}';
 
     busy = true;
     error = null;
     notifyListeners();
 
     try {
-      final result = await service.moveFiles(
-        sourceDir: src,
-        targetDir: dst,
-        files: selected,
-        conflictPolicy: conflictPolicy,
-      );
-      final movedIds = result.moved.map((r) => r.sourceId).toSet();
-      final movedEntries = selected.where((e) => movedIds.contains(e.id)).toList();
+      final List<String> succeededIds;
+      final List<MoveRecord> records;
+      final List<String> errors;
+
+      switch (action) {
+        case BatchAction.move:
+          final res = await service.moveFiles(
+            sourceDir: src!,
+            targetDir: dst!,
+            files: selected,
+            conflictPolicy: conflictPolicy,
+          );
+          records = res.moved;
+          succeededIds = res.moved.map((r) => r.sourceId).toList();
+          errors = res.errors;
+          break;
+        case BatchAction.copy:
+          final res = await service.copyFiles(
+            sourceDir: src!,
+            targetDir: dst!,
+            files: selected,
+            conflictPolicy: conflictPolicy,
+          );
+          records = res.moved;
+          succeededIds = res.moved.map((r) => r.sourceId).toList();
+          errors = res.errors;
+          break;
+        case BatchAction.delete:
+          final res = await service.deleteFiles(selected);
+          succeededIds = res.deletedIds;
+          records = const [];
+          errors = res.errors;
+          break;
+      }
+
+      final succeededSet = succeededIds.toSet();
+      final succeededEntries =
+          selected.where((e) => succeededSet.contains(e.id)).toList();
       final skippedEntries = batch
-          .where((e) => !movedIds.contains(e.id))
+          .where((e) => !succeededSet.contains(e.id))
           .toList(growable: false);
 
       // 移除本批全部文件，界面自然呈现下一批。
@@ -185,33 +238,34 @@ class BatchController extends ChangeNotifier {
       skipped.addAll(skippedEntries);
       excludedIds.clear();
 
-      if (result.moved.isNotEmpty) {
+      if (succeededEntries.isNotEmpty) {
         history.add(BatchRecord(
           batchNumber: history.length + 1,
-          sourceDir: src,
-          targetDir: dst,
-          records: result.moved,
-          entries: movedEntries,
+          action: action,
+          sourceDir: src ?? '',
+          targetDir: dst ?? '',
+          records: records,
+          entries: succeededEntries,
           skippedEntries: skippedEntries,
           timestamp: DateTime.now(),
         ));
       }
 
-      final parts = <String>['已移动 ${result.moved.length} 个文件'];
+      final parts = <String>['已${action.label} ${succeededEntries.length} 个文件'];
       if (skippedEntries.isNotEmpty) parts.add('跳过 ${skippedEntries.length} 个');
-      if (result.errors.isNotEmpty) parts.add('失败 ${result.errors.length} 个');
+      if (errors.isNotEmpty) parts.add('失败 ${errors.length} 个');
       if (pending.isNotEmpty) {
         parts.add('已进入第 ${history.length + 1} 批');
       } else {
         parts.add('全部处理完成');
       }
       notice = parts.join(' · ');
-      if (result.errors.isNotEmpty) {
-        error = result.errors.take(3).join('\n');
+      if (errors.isNotEmpty) {
+        error = errors.take(3).join('\n');
       }
       return notice;
     } catch (e) {
-      error = '移动失败：$e';
+      error = '${action.label}失败：$e';
       return error;
     } finally {
       busy = false;
@@ -219,7 +273,10 @@ class BatchController extends ChangeNotifier {
     }
   }
 
-  /// 不移动，直接把本批放入「已跳过」并进入下一批。
+  /// 兼容旧调用名。
+  Future<String?> moveCurrentBatch() => processCurrentBatch();
+
+  /// 不处理，直接把本批放入「已跳过」并进入下一批。
   void skipCurrentBatch() {
     final batch = currentBatch;
     if (batch.isEmpty) return;
@@ -230,32 +287,55 @@ class BatchController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 撤销最近一次批次移动。
+  /// 撤销最近一次批次（删除不可撤销；复制通过删除副本撤销）。
   Future<String> undoLastBatch() async {
     if (history.isEmpty) return '没有可撤销的批次';
     final record = history.last;
+    if (record.action == BatchAction.delete) {
+      return '删除操作无法撤销（Windows 可从回收站还原，Android 为永久删除）';
+    }
     busy = true;
     notifyListeners();
     try {
-      final restored = await service.restoreFiles(record.records);
-      final byId = {for (final r in restored) r.sourceId: r};
-      final entries = <FileEntry>[];
-      for (final entry in record.entries) {
-        final r = byId[entry.id];
-        if (r == null) continue;
-        entries.add(FileEntry(
-          id: r.targetId,
-          name: r.finalName,
-          size: entry.size,
-          createdAtMs: entry.createdAtMs,
-          modifiedAtMs: entry.modifiedAtMs,
-          relativePath: entry.relativePath,
-          parentId: r.sourceDir,
-        ));
+      final List<FileEntry> entries;
+      if (record.action == BatchAction.copy) {
+        final copies = record.records
+            .map((r) => FileEntry(
+                  id: r.targetId,
+                  name: r.finalName,
+                  size: r.size,
+                  createdAtMs: 0,
+                  modifiedAtMs: 0,
+                ))
+            .toList();
+        final res = await service.deleteFiles(copies);
+        final deletedSet = res.deletedIds.toSet();
+        entries = record.entries
+            .where((e) => record.records.any(
+                (r) => r.sourceId == e.id && deletedSet.contains(r.targetId)))
+            .toList();
+      } else {
+        final restored = await service.restoreFiles(record.records);
+        final byId = {for (final r in restored) r.sourceId: r};
+        entries = <FileEntry>[];
+        for (final entry in record.entries) {
+          final r = byId[entry.id];
+          if (r == null) continue;
+          entries.add(FileEntry(
+            id: r.targetId,
+            name: r.finalName,
+            size: entry.size,
+            createdAtMs: entry.createdAtMs,
+            modifiedAtMs: entry.modifiedAtMs,
+            relativePath: entry.relativePath,
+            parentId: r.sourceDir,
+          ));
+        }
       }
       pending.insertAll(0, entries);
       history.removeLast();
-      notice = '已撤销第 ${record.batchNumber} 批，${entries.length} 个文件回到待处理队列';
+      notice = '已撤销第 ${record.batchNumber} 批（${record.action.label}），'
+          '${entries.length} 个文件回到待处理队列';
       return notice!;
     } catch (e) {
       error = '撤销失败：$e';

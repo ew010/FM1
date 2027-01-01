@@ -54,7 +54,9 @@ class MainActivity : FlutterActivity() {
         when (call.method) {
             "pickDirectory" -> startPickDirectory(result)
             "listFiles" -> listFiles(call, result)
-            "moveFiles" -> moveFiles(call, result)
+            "moveFiles" -> transferFiles(call, result, copyOnly = false)
+            "copyFiles" -> transferFiles(call, result, copyOnly = true)
+            "deleteFiles" -> deleteFiles(call, result)
             "restoreFiles" -> restoreFiles(call, result)
             "loadSavedDirectories" -> loadSavedDirectories(result)
             "saveDirectories" -> saveDirectories(call, result)
@@ -162,11 +164,8 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun moveFiles(call: MethodCall, result: MethodChannel.Result) {
-        val sourceDir = call.argument<String>("sourceDir") ?: run {
-            result.error("BAD_ARGS", "缺少源目录", null)
-            return
-        }
+    private fun transferFiles(call: MethodCall, result: MethodChannel.Result, copyOnly: Boolean) {
+        val sourceDir = call.argument<String>("sourceDir") ?: ""
         val targetDir = call.argument<String>("targetDir") ?: run {
             result.error("BAD_ARGS", "缺少目标目录", null)
             return
@@ -213,7 +212,9 @@ class MainActivity : FlutterActivity() {
             }
             usedNames.add(finalName)
             try {
-                val movedUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val resultUri = if (copyOnly) {
+                    copyTo(srcUri, targetRoot, finalName)
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     val raw = DocumentsContract.moveDocument(
                         contentResolver, srcUri, parentUri, targetParentUri
                     ) ?: throw IllegalStateException("moveDocument 返回空")
@@ -228,7 +229,7 @@ class MainActivity : FlutterActivity() {
                 moved.add(
                     mapOf(
                         "sourceId" to id,
-                        "targetId" to movedUri.toString(),
+                        "targetId" to resultUri.toString(),
                         "originalName" to originalName,
                         "finalName" to finalName,
                         "size" to size,
@@ -237,21 +238,25 @@ class MainActivity : FlutterActivity() {
                     )
                 )
             } catch (e: Exception) {
-                try {
-                    val copied = copyAndDelete(srcUri, targetRoot, finalName)
-                    moved.add(
-                        mapOf(
-                            "sourceId" to id,
-                            "targetId" to copied.toString(),
-                            "originalName" to originalName,
-                            "finalName" to finalName,
-                            "size" to size,
-                            "sourceDir" to sourceDir,
-                            "targetDir" to targetDir
+                if (!copyOnly) {
+                    try {
+                        val copied = copyAndDelete(srcUri, targetRoot, finalName)
+                        moved.add(
+                            mapOf(
+                                "sourceId" to id,
+                                "targetId" to copied.toString(),
+                                "originalName" to originalName,
+                                "finalName" to finalName,
+                                "size" to size,
+                                "sourceDir" to sourceDir,
+                                "targetDir" to targetDir
+                            )
                         )
-                    )
-                } catch (e2: Exception) {
-                    errors.add("移动失败：$originalName · ${e2.message ?: e.message}")
+                    } catch (e2: Exception) {
+                        errors.add("移动失败：$originalName · ${e2.message ?: e.message}")
+                    }
+                } else {
+                    errors.add("复制失败：$originalName · ${e.message}")
                 }
             }
         }
@@ -312,7 +317,26 @@ class MainActivity : FlutterActivity() {
         result.success(restored)
     }
 
-    private fun copyAndDelete(srcUri: Uri, targetRoot: DocumentFile, name: String): Uri {
+    private fun deleteFiles(call: MethodCall, result: MethodChannel.Result) {
+        val ids = call.argument<List<String>>("ids") ?: emptyList()
+        val deletedIds = ArrayList<String>()
+        val errors = ArrayList<String>()
+        for (id in ids) {
+            try {
+                val uri = Uri.parse(id)
+                if (!DocumentsContract.deleteDocument(contentResolver, uri)) {
+                    errors.add("删除失败：$id")
+                } else {
+                    deletedIds.add(id)
+                }
+            } catch (e: Exception) {
+                errors.add("删除失败：${e.message ?: id}")
+            }
+        }
+        result.success(mapOf("deletedIds" to deletedIds, "errors" to errors))
+    }
+
+    private fun copyTo(srcUri: Uri, targetRoot: DocumentFile, name: String): Uri {
         val mime = contentResolver.getType(srcUri) ?: "application/octet-stream"
         val dest = targetRoot.createFile(mime, name)
             ?: throw IllegalStateException("无法在目标目录创建文件")
@@ -323,8 +347,13 @@ class MainActivity : FlutterActivity() {
                 input.copyTo(output)
             }
         }
-        DocumentsContract.deleteDocument(contentResolver, srcUri)
         return dest.uri
+    }
+
+    private fun copyAndDelete(srcUri: Uri, targetRoot: DocumentFile, name: String): Uri {
+        val dest = copyTo(srcUri, targetRoot, name)
+        DocumentsContract.deleteDocument(contentResolver, srcUri)
+        return dest
     }
 
     private fun parentDocumentUri(treeUri: Uri): Uri {

@@ -7,14 +7,14 @@ class BatchView extends StatelessWidget {
   const BatchView({
     super.key,
     required this.controller,
-    required this.onMove,
+    required this.onProcess,
     required this.onSkip,
     required this.onUndo,
     this.isWide = true,
   });
 
   final BatchController controller;
-  final Future<void> Function() onMove;
+  final Future<void> Function() onProcess;
   final VoidCallback onSkip;
   final Future<void> Function() onUndo;
   final bool isWide;
@@ -102,7 +102,7 @@ class BatchView extends StatelessWidget {
             Icon(
               controller.busy
                   ? Icons.hourglass_top_rounded
-                  : controller.movedCount > 0 || controller.skipped.isNotEmpty
+                  : controller.processedCount > 0 || controller.skipped.isNotEmpty
                       ? Icons.task_alt_rounded
                       : Icons.folder_open_rounded,
               size: 64,
@@ -114,7 +114,7 @@ class BatchView extends StatelessWidget {
                   ? '正在读取文件…'
                   : !hasSource
                       ? '请先选择源目录'
-                      : controller.movedCount > 0 || controller.skipped.isNotEmpty
+                      : controller.processedCount > 0 || controller.skipped.isNotEmpty
                           ? '全部文件已处理完毕'
                           : '该目录中没有文件',
               style: Theme.of(context).textTheme.titleLarge,
@@ -125,7 +125,7 @@ class BatchView extends StatelessWidget {
                   ? '请稍候'
                   : !hasSource
                       ? '在左侧选择要分批处理的文件夹，再选择目标目录'
-                      : '已移动 ${controller.movedCount} 个，跳过 ${controller.skipped.length} 个',
+                      : '已处理 ${controller.processedCount} 个，跳过 ${controller.skipped.length} 个',
               style: TextStyle(color: Colors.grey.shade500),
             ),
             if (hasSource && !controller.busy) ...[
@@ -259,10 +259,7 @@ class BatchView extends StatelessWidget {
   }
 
   Widget _buildActionBar(BuildContext context, int selectedCount) {
-    final canMove = selectedCount > 0 &&
-        controller.isReady &&
-        controller.sourceDir != controller.targetDir &&
-        !controller.busy;
+    final act = controller.action;
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
       decoration: BoxDecoration(
@@ -273,16 +270,16 @@ class BatchView extends StatelessWidget {
       child: Row(
         children: [
           Tooltip(
-            message: '移动选中的文件并自动进入下一批（桌面端可按 Enter）',
+            message: '${act.label}选中的文件并自动进入下一批（桌面端可按 Enter）',
             child: ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
                 padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
-                backgroundColor: const Color(0xFF4F46E5),
+                backgroundColor: act.color,
                 foregroundColor: Colors.white,
               ),
-              onPressed: canMove ? onMove : null,
-              icon: const Icon(Icons.move_down_rounded),
-              label: Text('移动本批（$selectedCount 个）→'),
+              onPressed: controller.canProcess ? onProcess : null,
+              icon: Icon(act.icon),
+              label: Text('${act.label}本批（$selectedCount 个）→'),
             ),
           ),
           const SizedBox(width: 10),
@@ -291,7 +288,7 @@ class BatchView extends StatelessWidget {
             child: const Text('跳过本批'),
           ),
           const Spacer(),
-          if (controller.history.isNotEmpty)
+          if (controller.canUndo)
             TextButton.icon(
               onPressed: controller.busy ? null : onUndo,
               icon: const Icon(Icons.undo_rounded, size: 17),

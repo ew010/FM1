@@ -80,6 +80,69 @@ class MemoryFileService implements FileService {
   }
 
   @override
+  Future<MoveBatchResult> copyFiles({
+    required String sourceDir,
+    required String targetDir,
+    required List<FileEntry> files,
+    required ConflictPolicy conflictPolicy,
+  }) async {
+    final copied = <MoveRecord>[];
+    final errors = <String>[];
+    for (final f in files) {
+      final src = dirs[sourceDir]?.firstWhere((e) => e.id == f.id,
+          orElse: () => f);
+      if (src != f) {
+        errors.add('文件不存在：${f.name}');
+        continue;
+      }
+      var name = f.name;
+      if ((dirs[targetDir] ?? []).any((e) => e.name == name)) {
+        if (conflictPolicy == ConflictPolicy.skip) continue;
+        name = '${f.name} (1)';
+      }
+      final newEntry = FileEntry(
+        id: '$targetDir/$name',
+        name: name,
+        size: f.size,
+        createdAtMs: f.createdAtMs,
+        modifiedAtMs: f.modifiedAtMs,
+        parentId: targetDir,
+      );
+      dirs.putIfAbsent(targetDir, () => []).add(newEntry);
+      copied.add(MoveRecord(
+        sourceId: f.id,
+        targetId: newEntry.id,
+        originalName: f.name,
+        finalName: name,
+        size: f.size,
+        sourceDir: sourceDir,
+        targetDir: targetDir,
+      ));
+    }
+    return MoveBatchResult(copied, errors);
+  }
+
+  @override
+  Future<DeleteBatchResult> deleteFiles(List<FileEntry> files) async {
+    final deleted = <String>[];
+    final errors = <String>[];
+    for (final f in files) {
+      var found = false;
+      for (final list in dirs.values) {
+        final before = list.length;
+        list.removeWhere((e) => e.id == f.id);
+        if (list.length < before) found = true;
+      }
+      if (found) {
+        deleted.add(f.id);
+      } else {
+        errors.add('文件不存在：${f.name}');
+      }
+    }
+    return DeleteBatchResult(deleted, errors);
+  }
+
+  @override
   Future<List<MoveRecord>> restoreFiles(List<MoveRecord> records) async {
     final restored = <MoveRecord>[];
     for (final r in records.reversed) {
@@ -165,5 +228,49 @@ void main() {
     expect(c.currentBatch.map((e) => e.name).toList(), ['file3.txt', 'file4.txt']);
     expect(c.pending.map((e) => e.name).toList(),
         ['file3.txt', 'file4.txt', 'file10.txt']);
+  });
+
+  test('复制批次保留源文件，撤销复制会删除副本', () async {
+    final service = MemoryFileService();
+    final c = BatchController(service)
+      ..sourceDir = 'src'
+      ..targetDir = 'dst'
+      ..batchSize = 2
+      ..action = BatchAction.copy;
+    await c.loadSource();
+
+    await c.processCurrentBatch();
+    expect(service.dirs['src']!.length, 5);
+    expect(service.dirs['dst']!.map((e) => e.name).toList(),
+        ['file1.txt', 'file2.txt']);
+    expect(c.currentBatch.map((e) => e.name).toList(),
+        ['file3.txt', 'file4.txt']);
+    expect(c.canUndo, isTrue);
+
+    await c.undoLastBatch();
+    expect(service.dirs['dst']!.isEmpty, isTrue);
+    expect(c.currentBatch.map((e) => e.name).toList(),
+        ['file1.txt', 'file2.txt']);
+  });
+
+  test('删除批次移除源文件且不可撤销', () async {
+    final service = MemoryFileService();
+    final c = BatchController(service)
+      ..sourceDir = 'src'
+      ..batchSize = 2
+      ..action = BatchAction.delete;
+    await c.loadSource();
+
+    // 删除模式不需要目标目录
+    expect(c.canProcess, isTrue);
+    await c.processCurrentBatch();
+    expect(service.dirs['src']!.length, 3);
+    expect(service.dirs['src']!.map((e) => e.name),
+        containsAll(['file3.txt', 'file4.txt', 'file10.txt']));
+    expect(c.currentBatch.map((e) => e.name).toList(),
+        ['file3.txt', 'file4.txt']);
+    expect(c.canUndo, isFalse);
+    final msg = await c.undoLastBatch();
+    expect(msg, contains('无法撤销'));
   });
 }

@@ -1,3 +1,5 @@
+import 'package:flutter/material.dart';
+
 /// 排序字段。
 enum SortField {
   name('文件名'),
@@ -24,6 +26,26 @@ enum ConflictPolicy {
 
   const ConflictPolicy(this.label);
   final String label;
+}
+
+/// 批次处理动作。
+enum BatchAction {
+  move('移动', Icons.move_down_rounded, Color(0xFF4F46E5)),
+  copy('复制', Icons.copy_all_rounded, Color(0xFF0284C7)),
+  delete('删除', Icons.delete_outline_rounded, Color(0xFFDC2626));
+
+  const BatchAction(this.label, this.icon, this.color);
+  final String label;
+  final IconData icon;
+  final Color color;
+}
+
+/// 删除批次结果。
+class DeleteBatchResult {
+  const DeleteBatchResult(this.deletedIds, [this.errors = const []]);
+
+  final List<String> deletedIds;
+  final List<String> errors;
 }
 
 /// 一条待处理文件记录。
@@ -147,6 +169,7 @@ class MoveBatchResult {
 class BatchRecord {
   BatchRecord({
     required this.batchNumber,
+    required this.action,
     required this.sourceDir,
     required this.targetDir,
     required this.records,
@@ -156,6 +179,7 @@ class BatchRecord {
   });
 
   final int batchNumber;
+  final BatchAction action;
   final String sourceDir;
   final String targetDir;
   final List<MoveRecord> records;

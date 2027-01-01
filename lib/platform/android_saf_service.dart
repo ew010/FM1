@@ -69,6 +69,46 @@ class AndroidSafService implements FileService {
   }
 
   @override
+  Future<MoveBatchResult> copyFiles({
+    required String sourceDir,
+    required String targetDir,
+    required List<FileEntry> files,
+    required ConflictPolicy conflictPolicy,
+  }) async {
+    final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+      'copyFiles',
+      {
+        'targetDir': targetDir,
+        'files': files.map((f) => f.toMap()).toList(),
+        'conflictPolicy': conflictPolicy == ConflictPolicy.rename ? 'rename' : 'skip',
+      },
+    );
+    if (raw == null) return const MoveBatchResult([]);
+    final copied = (raw['moved'] as List<dynamic>? ?? [])
+        .whereType<Map<dynamic, dynamic>>()
+        .map(MoveRecord.fromMap)
+        .toList();
+    final errors = (raw['errors'] as List<dynamic>? ?? [])
+        .map((e) => e.toString())
+        .toList();
+    return MoveBatchResult(copied, errors);
+  }
+
+  @override
+  Future<DeleteBatchResult> deleteFiles(List<FileEntry> files) async {
+    final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+      'deleteFiles',
+      {'ids': files.map((f) => f.id).toList()},
+    );
+    if (raw == null) return const DeleteBatchResult([]);
+    final deleted = (raw['deletedIds'] as List<dynamic>? ?? []).cast<String>();
+    final errors = (raw['errors'] as List<dynamic>? ?? [])
+        .map((e) => e.toString())
+        .toList();
+    return DeleteBatchResult(deleted.toList(), errors);
+  }
+
+  @override
   Future<List<MoveRecord>> restoreFiles(List<MoveRecord> records) async {
     final raw = await _channel.invokeListMethod<dynamic>(
       'restoreFiles',

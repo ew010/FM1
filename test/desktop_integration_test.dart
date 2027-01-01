@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:batch_mover/models.dart';
 import 'package:batch_mover/platform/desktop_file_service.dart';
 import 'package:batch_mover/state/batch_controller.dart';
 
@@ -57,5 +58,44 @@ void main() {
     controller.skipCurrentBatch();
     expect(controller.skipped.length, 3);
     expect(controller.currentBatch.map((e) => e.name).toList(), ['item_5.txt']);
+  });
+
+  test('桌面端复制与删除真实文件', () async {
+    final base = Directory.systemTemp.createTempSync('batch_mover_copy_');
+    final src = Directory('${base.path}/src')..createSync();
+    final dst = Directory('${base.path}/dst')..createSync();
+    addTearDown(() => base.deleteSync(recursive: true));
+
+    for (var i = 1; i <= 3; i++) {
+      File('${src.path}/doc_$i.txt').writeAsStringSync('content $i');
+    }
+
+    final service = DesktopFileService();
+    final controller = BatchController(service)
+      ..sourceDir = src.path
+      ..targetDir = dst.path
+      ..batchSize = 2
+      ..action = BatchAction.copy;
+    await controller.loadSource();
+
+    await controller.processCurrentBatch();
+    expect(File('${src.path}/doc_1.txt').existsSync(), isTrue);
+    expect(File('${src.path}/doc_2.txt').existsSync(), isTrue);
+    expect(File('${dst.path}/doc_1.txt').readAsStringSync(), 'content 1');
+    expect(File('${dst.path}/doc_2.txt').readAsStringSync(), 'content 2');
+
+    // 撤销复制应删除目标副本
+    await controller.undoLastBatch();
+    expect(File('${dst.path}/doc_1.txt').existsSync(), isFalse);
+    expect(File('${dst.path}/doc_2.txt').existsSync(), isFalse);
+    expect(File('${src.path}/doc_1.txt').existsSync(), isTrue);
+
+    // 删除本批（撤销回来的 doc_1、doc_2 回到队首）
+    controller.setAction(BatchAction.delete);
+    await controller.processCurrentBatch();
+    expect(File('${src.path}/doc_2.txt').existsSync(), isFalse);
+    expect(controller.canUndo, isFalse);
+    await controller.processCurrentBatch();
+    expect(File('${src.path}/doc_3.txt').existsSync(), isFalse);
   });
 }

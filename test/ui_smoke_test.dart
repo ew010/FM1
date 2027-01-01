@@ -12,6 +12,9 @@ void main() {
     expect(find.text('目标目录'), findsOneWidget);
     expect(find.text('排序方式'), findsOneWidget);
     expect(find.text('批次设置'), findsOneWidget);
+    expect(find.text('处理动作'), findsOneWidget);
+    expect(find.text('复制'), findsOneWidget);
+    expect(find.text('删除'), findsOneWidget);
     expect(find.text('文件名'), findsOneWidget);
     expect(find.text('创建时间'), findsOneWidget);
     expect(find.text('文件大小'), findsOneWidget);

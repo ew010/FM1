@@ -1,6 +1,9 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'package:batch_mover/models.dart';
 import 'package:batch_mover/platform/file_service.dart';
 import 'package:batch_mover/state/batch_controller.dart';
 import 'package:batch_mover/ui/batch_view.dart';
@@ -92,12 +95,60 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  Future<void> _moveBatch() async {
-    final message = await controller.moveCurrentBatch();
-    if (!mounted || message == null) return;
-    if (controller.error != null && controller.notice == message) {
-      // 错误横幅已显示详情，同时保留 SnackBar 简要提示
+  Future<void> _processBatch() async {
+    if (controller.action == BatchAction.delete) {
+      final count = controller.selectedBatch.length;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          icon: const Icon(Icons.warning_amber_rounded, color: Colors.red),
+          title: Text('确认删除本批 $count 个文件？'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                Platform.isAndroid
+                    ? 'Android 将通过系统存储框架永久删除这些文件，无法撤销，请确认后再继续。'
+                    : '文件将移入 Windows 回收站，可从系统回收站还原。',
+                style: Theme.of(ctx).textTheme.bodyMedium,
+              ),
+              const SizedBox(height: 10),
+              ...controller.selectedBatch.take(4).map(
+                    (e) => Padding(
+                      padding: const EdgeInsets.only(bottom: 3),
+                      child: Text(
+                        '• ${e.name}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                      ),
+                    ),
+                  ),
+              if (count > 4)
+                Text('等共 $count 个文件',
+                    style: TextStyle(fontSize: 11, color: Colors.grey.shade400)),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('取消'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.red.shade600,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text('删除 $count 个文件'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
     }
+    await controller.processCurrentBatch();
   }
 
   Future<void> _undo() async {
@@ -120,7 +171,7 @@ class _HomePageState extends State<HomePage> {
           final focus = FocusManager.instance.primaryFocus;
           if (focus?.context?.widget is EditableText) return;
           if (!controller.busy && controller.selectedBatch.isNotEmpty) {
-            _moveBatch();
+            _processBatch();
           }
         },
       },
@@ -173,7 +224,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _buildBody(BuildContext context) {
-    final done = controller.movedCount;
+    final done = controller.processedCount;
     final remaining = controller.pending.length;
     final total = done + remaining + controller.skipped.length +
         controller.history.fold<int>(0, (s, r) => s + r.skippedEntries.length);
@@ -197,7 +248,7 @@ class _HomePageState extends State<HomePage> {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     _StatChip(
-                      label: '已移动',
+                      label: '已处理',
                       value: '$done',
                       color: const Color(0xFF059669),
                       icon: Icons.check_circle_outline_rounded,
@@ -285,7 +336,7 @@ class _HomePageState extends State<HomePage> {
                           Expanded(
                             child: BatchView(
                               controller: controller,
-                              onMove: _moveBatch,
+                              onProcess: _processBatch,
                               onSkip: controller.skipCurrentBatch,
                               onUndo: _undo,
                               isWide: true,
@@ -303,7 +354,7 @@ class _HomePageState extends State<HomePage> {
                             const SizedBox(height: 16),
                             BatchView(
                               controller: controller,
-                              onMove: _moveBatch,
+                              onProcess: _processBatch,
                               onSkip: controller.skipCurrentBatch,
                               onUndo: _undo,
                               isWide: false,

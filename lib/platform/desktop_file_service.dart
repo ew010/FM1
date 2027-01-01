@@ -197,6 +197,121 @@ if (\$d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
   }
 
   @override
+  Future<MoveBatchResult> copyFiles({
+    required String sourceDir,
+    required String targetDir,
+    required List<FileEntry> files,
+    required ConflictPolicy conflictPolicy,
+  }) async {
+    final target = Directory(targetDir);
+    if (!target.existsSync()) {
+      return MoveBatchResult(
+        const [],
+        ['目标目录不存在或无法访问：$targetDir'],
+      );
+    }
+    final copied = <MoveRecord>[];
+    final errors = <String>[];
+    final usedNames = <String>{
+      ...target.listSync(followLinks: false).map((e) => _baseName(e.path)),
+    };
+
+    for (final entry in files) {
+      try {
+        final sourceFile = File(entry.id);
+        if (!sourceFile.existsSync()) {
+          errors.add('源文件已不存在：${entry.name}');
+          continue;
+        }
+        final originalName = _baseName(sourceFile.path);
+        String finalName = originalName;
+        if (usedNames.contains(finalName)) {
+          if (conflictPolicy == ConflictPolicy.skip) continue;
+          finalName = _uniqueName(originalName, usedNames);
+        }
+        usedNames.add(finalName);
+        final destPath = joinPath(targetDir, finalName);
+        final size = sourceFile.statSync().size;
+        sourceFile.copySync(destPath);
+        copied.add(MoveRecord(
+          sourceId: sourceFile.path,
+          targetId: destPath,
+          originalName: originalName,
+          finalName: finalName,
+          size: size,
+          sourceDir: sourceDir,
+          targetDir: targetDir,
+        ));
+      } catch (e) {
+        errors.add('复制失败：$e');
+      }
+    }
+    return MoveBatchResult(copied, errors);
+  }
+
+  @override
+  Future<DeleteBatchResult> deleteFiles(List<FileEntry> files) async {
+    final existing = <File>[];
+    final errors = <String>[];
+    for (final entry in files) {
+      final file = File(entry.id);
+      if (!file.existsSync()) {
+        errors.add('文件已不存在：${entry.name}');
+        continue;
+      }
+      existing.add(file);
+    }
+    if (Platform.isWindows && existing.isNotEmpty) {
+      await _sendToRecycleBinWindows(existing.map((f) => f.path).toList());
+    }
+    final deleted = <String>[];
+    for (final file in existing) {
+      try {
+        if (file.existsSync()) file.deleteSync();
+        deleted.add(file.path);
+      } catch (e) {
+        errors.add('删除失败：${_baseName(file.path)} · $e');
+      }
+    }
+    return DeleteBatchResult(deleted, errors);
+  }
+
+  /// Windows 上把文件移入回收站；失败或未处理的文件随后由 deleteSync 兜底。
+  Future<void> _sendToRecycleBinWindows(List<String> paths) async {
+    for (var start = 0; start < paths.length; start += 80) {
+      final chunk = paths.skip(start).take(80).toList();
+      final listLiteral = chunk
+          .map((p) => "'${p.replaceAll("'", "''")}'")
+          .join(',');
+      final script = '''
+Add-Type -AssemblyName Microsoft.VisualBasic
+foreach (\$p in @($listLiteral)) {
+  if (Test-Path -LiteralPath \$p -PathType Leaf) {
+    try {
+      [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile(
+        \$p,
+        [Microsoft.VisualBasic.FileIO.UIOption]::OnlyErrorDialogs,
+        [Microsoft.VisualBasic.FileIO.RecycleOption]::SendToRecycleBin)
+    } catch {}
+  }
+}
+''';
+      try {
+        await Process.run('powershell.exe', [
+          '-NoProfile',
+          '-STA',
+          '-WindowStyle',
+          'Hidden',
+          '-Command',
+          script,
+        ], stdoutEncoding: utf8);
+      } catch (_) {
+        // 回收站失败时交由 deleteSync 兜底
+      }
+    }
+  }
+
+  @override
   Future<List<MoveRecord>> restoreFiles(List<MoveRecord> records) async {
     final restored = <MoveRecord>[];
     for (final record in records.reversed) {

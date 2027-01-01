@@ -54,6 +54,63 @@ class _SetupPanelState extends State<SetupPanel> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('处理动作',
+                      style: Theme.of(context).textTheme.titleMedium),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      for (final act in BatchAction.values)
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: ChoiceChip(
+                              label: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(act.icon,
+                                      size: 16,
+                                      color: c.action == act
+                                          ? act.color
+                                          : Colors.grey.shade600),
+                                  const SizedBox(width: 4),
+                                  Text(act.label),
+                                ],
+                              ),
+                              selected: c.action == act,
+                              selectedColor: act.color.withOpacity(0.14),
+                              onSelected: (_) => c.setAction(act),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    c.action == BatchAction.move
+                        ? '文件移动到目标目录，源目录不再保留，可撤销'
+                        : c.action == BatchAction.copy
+                            ? '复制到目标目录，源文件保留，可撤销（删除副本）'
+                            : isAndroid
+                                ? '永久删除文件（Android 无回收站），不可撤销'
+                                : '文件移入 Windows 回收站，可从回收站还原',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: c.action == BatchAction.delete
+                          ? Colors.red.shade700
+                          : Colors.grey.shade600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
           _DirectoryCard(
             title: '源目录',
             subtitle: '从这里读取待处理文件',
@@ -70,16 +127,23 @@ class _SetupPanelState extends State<SetupPanel> {
           const SizedBox(height: 12),
           _DirectoryCard(
             title: '目标目录',
-            subtitle: '本批文件将移动到这里',
+            subtitle: c.action == BatchAction.delete
+                ? '删除操作不需要目标目录'
+                : c.action == BatchAction.copy
+                    ? '本批文件将复制到这里'
+                    : '本批文件将移动到这里',
             icon: Icons.drive_folder_upload_rounded,
             accent: const Color(0xFF059669),
+            dimmed: c.action == BatchAction.delete,
             path: c.targetDir,
             displayPath: c.targetDir == null
                 ? null
                 : (isAndroid ? c.service.displayName(c.targetDir!) : c.targetDir!),
             busy: c.busy,
             onPick: () => widget.onPickDirectory(isSource: false),
-            warning: sameDir ? '目标目录与源目录相同，请选择其他目录' : null,
+            warning: sameDir && c.action != BatchAction.delete
+                ? '目标目录与源目录相同，请选择其他目录'
+                : null,
           ),
           const SizedBox(height: 12),
           Card(
@@ -186,11 +250,12 @@ class _SetupPanelState extends State<SetupPanel> {
                     value: c.includeSubfolders,
                     onChanged: c.busy ? null : c.setIncludeSubfolders,
                   ),
-                  const Divider(height: 12),
-                  Row(
-                    children: [
-                      Text('同名冲突',
-                          style: Theme.of(context).textTheme.bodyMedium),
+                  if (c.action != BatchAction.delete) ...[
+                    const Divider(height: 12),
+                    Row(
+                      children: [
+                        Text('同名冲突',
+                            style: Theme.of(context).textTheme.bodyMedium),
                       const SizedBox(width: 10),
                       Expanded(
                         child: DropdownButton<ConflictPolicy>(
@@ -212,6 +277,7 @@ class _SetupPanelState extends State<SetupPanel> {
                       ),
                     ],
                   ),
+                  ],
                 ],
               ),
             ),
@@ -234,6 +300,7 @@ class _DirectoryCard extends StatelessWidget {
     required this.onPick,
     this.onRefresh,
     this.warning,
+    this.dimmed = false,
   });
 
   final String title;
@@ -246,10 +313,13 @@ class _DirectoryCard extends StatelessWidget {
   final VoidCallback onPick;
   final VoidCallback? onRefresh;
   final String? warning;
+  final bool dimmed;
 
   @override
   Widget build(BuildContext context) {
-    return Card(
+    return Opacity(
+      opacity: dimmed ? 0.55 : 1.0,
+      child: Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -334,6 +404,7 @@ class _DirectoryCard extends StatelessWidget {
             ),
           ],
         ),
+      ),
       ),
     );
   }
