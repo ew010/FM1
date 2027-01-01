@@ -1,0 +1,395 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'package:batch_mover/platform/file_service.dart';
+import 'package:batch_mover/state/batch_controller.dart';
+import 'package:batch_mover/ui/batch_view.dart';
+import 'package:batch_mover/ui/history_panel.dart';
+import 'package:batch_mover/ui/setup_panel.dart';
+
+class BatchMoverApp extends StatelessWidget {
+  const BatchMoverApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: '分批归档 · Batch Mover',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        useMaterial3: true,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color(0xFF4F46E5),
+          brightness: Brightness.light,
+        ),
+        scaffoldBackgroundColor: const Color(0xFFF6F7FB),
+        cardTheme: CardThemeData(
+          elevation: 0,
+          color: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(color: Colors.indigo.withOpacity(0.10)),
+          ),
+        ),
+      ),
+      home: const HomePage(),
+    );
+  }
+}
+
+class HomePage extends StatefulWidget {
+  const HomePage({super.key});
+
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  late final BatchController controller;
+  String? _lastNotice;
+
+  @override
+  void initState() {
+    super.initState();
+    controller = BatchController(createFileService());
+    controller.addListener(_onControllerChanged);
+    controller.init();
+  }
+
+  @override
+  void dispose() {
+    controller.removeListener(_onControllerChanged);
+    controller.dispose();
+    super.dispose();
+  }
+
+  void _onControllerChanged() {
+    if (!mounted) return;
+    final notice = controller.notice;
+    if (notice != null && notice != _lastNotice) {
+      _lastNotice = notice;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(
+            content: Text(notice),
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 3),
+          ));
+      });
+    }
+  }
+
+  Future<void> _pickDirectory({required bool isSource}) async {
+    final picked = await controller.service.pickDirectory(
+      initialPath: isSource ? controller.sourceDir : controller.targetDir,
+    );
+    if (picked == null || !mounted) return;
+    if (isSource) {
+      await controller.setSourceDir(picked);
+    } else {
+      await controller.setTargetDir(picked);
+    }
+  }
+
+  Future<void> _moveBatch() async {
+    final message = await controller.moveCurrentBatch();
+    if (!mounted || message == null) return;
+    if (controller.error != null && controller.notice == message) {
+      // 错误横幅已显示详情，同时保留 SnackBar 简要提示
+    }
+  }
+
+  Future<void> _undo() async {
+    final message = await controller.undoLastBatch();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(message),
+        behavior: SnackBarBehavior.floating,
+      ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.enter): () {
+          // 焦点在输入框时不触发，避免误移动文件
+          final focus = FocusManager.instance.primaryFocus;
+          if (focus?.context?.widget is EditableText) return;
+          if (!controller.busy && controller.selectedBatch.isNotEmpty) {
+            _moveBatch();
+          }
+        },
+      },
+      child: Focus(
+        autofocus: true,
+        child: Scaffold(
+          appBar: AppBar(
+            title: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.move_to_inbox_rounded),
+                SizedBox(width: 10),
+                Text('分批归档'),
+              ],
+            ),
+            actions: [
+              IconButton(
+                tooltip: '重新扫描源目录',
+                icon: const Icon(Icons.refresh_rounded),
+                onPressed: controller.busy || controller.sourceDir == null
+                    ? null
+                    : controller.loadSource,
+              ),
+              Builder(
+                builder: (context) => IconButton(
+                  tooltip: '历史与已跳过',
+                  icon: _BadgeIcon(
+                    count: controller.history.length + controller.skipped.length,
+                    icon: Icons.history_rounded,
+                  ),
+                  onPressed: () => Scaffold.of(context).openEndDrawer(),
+                ),
+              ),
+              const SizedBox(width: 8),
+            ],
+          ),
+          endDrawer: HistoryPanel(
+            controller: controller,
+            onUndo: _undo,
+          ),
+          body: AnimatedBuilder(
+            animation: controller,
+            builder: (context, _) {
+              return _buildBody(context);
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBody(BuildContext context) {
+    final done = controller.movedCount;
+    final remaining = controller.pending.length;
+    final total = done + remaining + controller.skipped.length +
+        controller.history.fold<int>(0, (s, r) => s + r.skippedEntries.length);
+    final progress = total == 0 ? 0.0 : done / total;
+
+    return Column(
+      children: [
+        LinearProgressIndicator(
+          value: progress,
+          minHeight: 4,
+          backgroundColor: Colors.indigo.withOpacity(0.08),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Wrap(
+                  spacing: 12,
+                  runSpacing: 10,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    _StatChip(
+                      label: '已移动',
+                      value: '$done',
+                      color: const Color(0xFF059669),
+                      icon: Icons.check_circle_outline_rounded,
+                    ),
+                    _StatChip(
+                      label: '待处理',
+                      value: '$remaining',
+                      color: const Color(0xFF4F46E5),
+                      icon: Icons.inventory_2_outlined,
+                    ),
+                    _StatChip(
+                      label: '剩余批次',
+                      value: '${controller.remainingBatches}',
+                      color: const Color(0xFFD97706),
+                      icon: Icons.layers_outlined,
+                    ),
+                    if (controller.skipped.isNotEmpty)
+                      _StatChip(
+                        label: '已跳过',
+                        value: '${controller.skipped.length}',
+                        color: Colors.grey.shade600,
+                        icon: Icons.skip_next_rounded,
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Text(
+                '${(progress * 100).toStringAsFixed(0)}% 完成',
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: Colors.grey.shade600,
+                      fontWeight: FontWeight.w600,
+                    ),
+              ),
+            ],
+          ),
+        ),
+        if (controller.error != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: Colors.red.shade50,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Colors.red.shade200),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.error_outline_rounded, color: Colors.red.shade700, size: 18),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      controller.error!,
+                      style: TextStyle(color: Colors.red.shade800, fontSize: 13),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close, size: 16),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: controller.clearError,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final wide = constraints.maxWidth >= 1000;
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+                child: wide
+                    ? Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          SizedBox(
+                            width: 340,
+                            child: SetupPanel(
+                              controller: controller,
+                              onPickDirectory: _pickDirectory,
+                            ),
+                          ),
+                          const SizedBox(width: 16),
+                          Expanded(
+                            child: BatchView(
+                              controller: controller,
+                              onMove: _moveBatch,
+                              onSkip: controller.skipCurrentBatch,
+                              onUndo: _undo,
+                              isWide: true,
+                            ),
+                          ),
+                        ],
+                      )
+                    : SingleChildScrollView(
+                        child: Column(
+                          children: [
+                            SetupPanel(
+                              controller: controller,
+                              onPickDirectory: _pickDirectory,
+                            ),
+                            const SizedBox(height: 16),
+                            BatchView(
+                              controller: controller,
+                              onMove: _moveBatch,
+                              onSkip: controller.skipCurrentBatch,
+                              onUndo: _undo,
+                              isWide: false,
+                            ),
+                          ],
+                        ),
+                      ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _BadgeIcon extends StatelessWidget {
+  const _BadgeIcon({required this.count, required this.icon});
+
+  final int count;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Icon(icon),
+        if (count > 0)
+          Positioned(
+            right: -6,
+            top: -4,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+              decoration: BoxDecoration(
+                color: Colors.red.shade600,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              constraints: const BoxConstraints(minWidth: 16),
+              child: Text(
+                '$count',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.white, fontSize: 10, height: 1.2),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _StatChip extends StatelessWidget {
+  const _StatChip({
+    required this.label,
+    required this.value,
+    required this.color,
+    required this.icon,
+  });
+
+  final String label;
+  final String value;
+  final Color color;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withOpacity(0.20)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 17, color: color),
+          const SizedBox(width: 7),
+          Text(label, style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+          const SizedBox(width: 8),
+          Text(
+            value,
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: color),
+          ),
+        ],
+      ),
+    );
+  }
+}

@@ -1,0 +1,169 @@
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:batch_mover/models.dart';
+import 'package:batch_mover/platform/file_service.dart';
+import 'package:batch_mover/state/batch_controller.dart';
+
+class MemoryFileService implements FileService {
+  final Map<String, List<FileEntry>> dirs = {
+    'src': [
+      FileEntry(id: 'src/file10.txt', name: 'file10.txt', size: 100,
+          createdAtMs: 1000, modifiedAtMs: 1000),
+      FileEntry(id: 'src/file2.txt', name: 'file2.txt', size: 300,
+          createdAtMs: 3000, modifiedAtMs: 3000),
+      FileEntry(id: 'src/file1.txt', name: 'file1.txt', size: 200,
+          createdAtMs: 2000, modifiedAtMs: 2000),
+      FileEntry(id: 'src/file3.txt', name: 'file3.txt', size: 100,
+          createdAtMs: 4000, modifiedAtMs: 4000),
+      FileEntry(id: 'src/file4.txt', name: 'file4.txt', size: 400,
+          createdAtMs: 5000, modifiedAtMs: 5000),
+    ],
+    'dst': [],
+  };
+
+  @override
+  bool get supportsCreationTime => true;
+
+  @override
+  String displayName(String dirId) => dirId;
+
+  @override
+  Future<String?> pickDirectory({String? initialPath}) async => null;
+
+  @override
+  Future<List<FileEntry>> listFiles(String dirId,
+          {required bool recursive}) async =>
+      List.of(dirs[dirId] ?? const []);
+
+  @override
+  Future<MoveBatchResult> moveFiles({
+    required String sourceDir,
+    required String targetDir,
+    required List<FileEntry> files,
+    required ConflictPolicy conflictPolicy,
+  }) async {
+    final moved = <MoveRecord>[];
+    final errors = <String>[];
+    for (final f in files) {
+      final src = dirs[sourceDir]?.firstWhere((e) => e.id == f.id,
+          orElse: () => f);
+      if (src != f) {
+        errors.add('文件不存在：${f.name}');
+        continue;
+      }
+      dirs[sourceDir]?.removeWhere((e) => e.id == f.id);
+      var name = f.name;
+      if ((dirs[targetDir] ?? []).any((e) => e.name == name)) {
+        if (conflictPolicy == ConflictPolicy.skip) continue;
+        name = '${f.name} (1)';
+      }
+      final newEntry = FileEntry(
+        id: '$targetDir/$name',
+        name: name,
+        size: f.size,
+        createdAtMs: f.createdAtMs,
+        modifiedAtMs: f.modifiedAtMs,
+        parentId: targetDir,
+      );
+      dirs.putIfAbsent(targetDir, () => []).add(newEntry);
+      moved.add(MoveRecord(
+        sourceId: f.id,
+        targetId: newEntry.id,
+        originalName: f.name,
+        finalName: name,
+        size: f.size,
+        sourceDir: sourceDir,
+        targetDir: targetDir,
+      ));
+    }
+    return MoveBatchResult(moved, errors);
+  }
+
+  @override
+  Future<List<MoveRecord>> restoreFiles(List<MoveRecord> records) async {
+    final restored = <MoveRecord>[];
+    for (final r in records.reversed) {
+      dirs[r.targetDir]?.removeWhere((e) => e.id == r.targetId);
+      final back = FileEntry(
+        id: r.sourceId,
+        name: r.originalName,
+        size: r.size,
+        createdAtMs: 1000,
+        modifiedAtMs: 1000,
+        parentId: r.sourceDir,
+      );
+      dirs.putIfAbsent(r.sourceDir, () => []).add(back);
+      restored.add(MoveRecord(
+        sourceId: r.sourceId,
+        targetId: back.id,
+        originalName: r.originalName,
+        finalName: r.originalName,
+        size: r.size,
+        sourceDir: r.sourceDir,
+        targetDir: r.targetDir,
+      ));
+    }
+    return restored;
+  }
+
+  @override
+  Future<SavedDirectories> loadSavedDirectories() async =>
+      const SavedDirectories(null, null);
+
+  @override
+  Future<void> saveDirectories({String? source, String? target}) async {}
+}
+
+void main() {
+  test('自然排序按文件名正确排列', () async {
+    final service = MemoryFileService();
+    final c = BatchController(service)
+      ..sourceDir = 'src'
+      ..targetDir = 'dst';
+    await c.loadSource();
+    expect(c.pending.map((e) => e.name).toList(),
+        ['file1.txt', 'file2.txt', 'file3.txt', 'file4.txt', 'file10.txt']);
+  });
+
+  test('按大小与创建时间排序及升降序', () async {
+    final service = MemoryFileService();
+    final c = BatchController(service)
+      ..sourceDir = 'src'
+      ..targetDir = 'dst';
+    await c.loadSource();
+    c.setSort(SortField.size, SortOrder.descending);
+    expect(c.pending.map((e) => e.name).toList(),
+        ['file4.txt', 'file2.txt', 'file1.txt', 'file3.txt', 'file10.txt']);
+    c.setSort(SortField.created, SortOrder.ascending);
+    expect(c.pending.map((e) => e.name).toList(),
+        ['file10.txt', 'file1.txt', 'file2.txt', 'file3.txt', 'file4.txt']);
+  });
+
+  test('分批处理自动进入下一批，取消勾选进入已跳过，并可撤销', () async {
+    final service = MemoryFileService();
+    final c = BatchController(service)
+      ..sourceDir = 'src'
+      ..targetDir = 'dst'
+      ..batchSize = 2;
+    await c.loadSource();
+
+    // 第 1 批：file1, file2；取消 file2
+    expect(c.currentBatch.map((e) => e.name).toList(), ['file1.txt', 'file2.txt']);
+    c.toggleExclude(c.currentBatch[1].id);
+    await c.moveCurrentBatch();
+    expect(service.dirs['dst']!.map((e) => e.name).toList(), ['file1.txt']);
+    expect(c.skipped.map((e) => e.name).toList(), ['file2.txt']);
+    expect(c.currentBatch.map((e) => e.name).toList(), ['file3.txt', 'file4.txt']);
+
+    // 第 2 批：file3, file4
+    await c.moveCurrentBatch();
+    expect(c.currentBatch.map((e) => e.name).toList(), ['file10.txt']);
+    expect(c.batchesDone, 2);
+
+    // 撤销第 2 批后，该批回到队首
+    await c.undoLastBatch();
+    expect(c.currentBatch.map((e) => e.name).toList(), ['file3.txt', 'file4.txt']);
+    expect(c.pending.map((e) => e.name).toList(),
+        ['file3.txt', 'file4.txt', 'file10.txt']);
+  });
+}

@@ -1,0 +1,52 @@
+import 'dart:io';
+
+import 'package:batch_mover/models.dart';
+import 'package:batch_mover/platform/android_saf_service.dart';
+import 'package:batch_mover/platform/desktop_file_service.dart';
+
+/// 跨平台文件操作抽象。
+///
+/// 桌面端（Windows/Linux/macOS）使用 dart:io；
+/// Android 端使用 Storage Access Framework (SAF) 通过 MethodChannel 访问。
+abstract class FileService {
+  /// 当前平台能否提供真实的文件创建时间。
+  bool get supportsCreationTime;
+
+  /// 弹出系统目录选择器，返回目录标识（桌面为路径，Android 为 tree Uri）。
+  Future<String?> pickDirectory({String? initialPath});
+
+  /// 读取目录中的文件（不含子目录本身），[recursive] 为 true 时递归子目录。
+  Future<List<FileEntry>> listFiles(String dirId, {required bool recursive});
+
+  /// 将 [files] 从 [sourceDir] 移动到 [targetDir]。
+  Future<MoveBatchResult> moveFiles({
+    required String sourceDir,
+    required String targetDir,
+    required List<FileEntry> files,
+    required ConflictPolicy conflictPolicy,
+  });
+
+  /// 撤销一批移动，把文件移回原目录，返回实际恢复结果。
+  Future<List<MoveRecord>> restoreFiles(List<MoveRecord> records);
+
+  /// 目录的可读显示名称。
+  String displayName(String dirId);
+
+  /// 读取上次保存的源/目标目录。
+  Future<SavedDirectories> loadSavedDirectories();
+
+  /// 保存源/目标目录以便下次启动恢复。
+  Future<void> saveDirectories({String? source, String? target});
+}
+
+class SavedDirectories {
+  const SavedDirectories(this.source, this.target);
+
+  final String? source;
+  final String? target;
+}
+
+FileService createFileService() {
+  if (Platform.isAndroid) return AndroidSafService();
+  return DesktopFileService();
+}

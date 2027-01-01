@@ -1,0 +1,19 @@
+name: batch_mover
+description: 按文件名、创建时间或大小排序，并将选定目录中的文件分批处理（移动到目标目录）的跨平台应用，支持 Android 与 Windows。
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=2.17.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: '>=2.0.0 <6.0.0'
+
+flutter:
+  uses-material-design: true
