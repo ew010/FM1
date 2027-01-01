@@ -9,6 +9,7 @@ Future<String?> showInAppDirPicker(
   BuildContext context,
   FileService service, {
   String? initialPath,
+  bool requireWritable = false,
 }) {
   return showDialog<String>(
     context: context,
@@ -16,6 +17,7 @@ Future<String?> showInAppDirPicker(
     builder: (_) => _DirPickerDialog(
       service: service,
       initialPath: initialPath,
+      requireWritable: requireWritable,
     ),
   );
 }
@@ -24,10 +26,12 @@ class _DirPickerDialog extends StatefulWidget {
   const _DirPickerDialog({
     required this.service,
     this.initialPath,
+    this.requireWritable = false,
   });
 
   final FileService service;
   final String? initialPath;
+  final bool requireWritable;
 
   @override
   State<_DirPickerDialog> createState() => _DirPickerDialogState();
@@ -35,6 +39,7 @@ class _DirPickerDialog extends StatefulWidget {
 
 class _DirPickerDialogState extends State<_DirPickerDialog> {
   bool _loading = true;
+  bool _checkingWrite = false;
   bool _hasAccess = false;
   bool _readable = false;
   String? _error;
@@ -157,6 +162,60 @@ class _DirPickerDialogState extends State<_DirPickerDialog> {
     final picked = await widget.service.pickDirectory(initialPath: _current);
     if (!mounted) return;
     Navigator.of(context).pop(picked);
+  }
+
+  Future<void> _confirmSelect() async {
+    if (widget.requireWritable) {
+      setState(() => _checkingWrite = true);
+      bool writable;
+      try {
+        writable = await widget.service.isDirectoryWritable(_current);
+      } catch (_) {
+        writable = false;
+      }
+      if (!mounted) return;
+      setState(() => _checkingWrite = false);
+      if (!writable) {
+        await _showNotWritableDialog();
+        return;
+      }
+    }
+    if (!mounted) return;
+    Navigator.of(context).pop(_current);
+  }
+
+  Future<void> _showNotWritableDialog() async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('该目录不可写'),
+        content: Text(
+          '无法向「${_displayPath(_current)}」写入文件。请确认已开启'
+          '「所有文件访问权限」，或改用系统目录选择器授权该目录。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('返回'),
+          ),
+          TextButton.icon(
+            onPressed: () {
+              Navigator.of(dialogContext).pop();
+              _useSystemPicker();
+            },
+            icon: const Icon(Icons.folder_shared_outlined, size: 18),
+            label: const Text('系统选择器'),
+          ),
+          FilledButton(
+            onPressed: () {
+              Navigator.of(dialogContext).pop();
+              Navigator.of(context).pop(_current);
+            },
+            child: const Text('仍然选择'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -387,10 +446,16 @@ class _DirPickerDialogState extends State<_DirPickerDialog> {
               ),
               const SizedBox(width: 8),
               FilledButton.icon(
-                onPressed: _loading || !_readable
+                onPressed: _loading || _checkingWrite || !_readable
                     ? null
-                    : () => Navigator.of(context).pop(_current),
-                icon: const Icon(Icons.check_rounded, size: 18),
+                    : _confirmSelect,
+                icon: _checkingWrite
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.check_rounded, size: 18),
                 label: const Text('选择当前目录'),
               ),
             ],

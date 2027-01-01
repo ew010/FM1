@@ -79,6 +79,7 @@ class MainActivity : FlutterActivity() {
             "requestFullStorageAccess" -> requestFullStorageAccess(result)
             "listStorageVolumes" -> listStorageVolumes(result)
             "listSubDirs" -> listSubDirs(call, result)
+            "checkDirWritable" -> checkDirWritable(call, result)
             else -> result.notImplemented()
         }
     }
@@ -207,7 +208,12 @@ class MainActivity : FlutterActivity() {
                     FileOperations.transferByPath(targetDir, items, copyOnly, renameOnConflict)
                 )
             } catch (e: Exception) {
-                result.error("TRANSFER_FAILED", e.message, null)
+                val hint = if (!StorageVolumes.hasAllFilesAccess(this)) {
+                    "未开启「所有文件访问权限」，请到系统设置中允许 FM1 管理所有文件后重试，或改用系统目录选择器授权目标目录"
+                } else {
+                    "可尝试重新授权，或改用系统目录选择器授权目标目录"
+                }
+                result.error("TRANSFER_FAILED", "${e.message}；$hint", null)
             }
             return
         }
@@ -474,6 +480,14 @@ class MainActivity : FlutterActivity() {
         } catch (e: Exception) {
             result.error("LIST_FAILED", e.message, null)
         }
+    }
+
+    private fun checkDirWritable(call: MethodCall, result: MethodChannel.Result) {
+        val path = call.argument<String>("path") ?: run {
+            result.error("BAD_ARGS", "缺少路径参数", null)
+            return
+        }
+        result.success(FileOperations.canWriteDir(path))
     }
 
     private fun loadSavedDirectories(result: MethodChannel.Result) {

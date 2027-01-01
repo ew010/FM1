@@ -55,6 +55,22 @@ object FileOperations {
         )
     }
 
+    /** 实际创建并删除一个临时探测文件，返回失败原因；null 表示可写。 */
+    private fun probeWritable(target: File): String? {
+        if (!target.isDirectory) return "目录不存在或不是文件夹"
+        val probe = File(target, ".fm1_probe_${System.nanoTime()}")
+        return try {
+            probe.outputStream().use { it.write(1) }
+            probe.delete()
+            null
+        } catch (e: Exception) {
+            probe.delete()
+            e.message ?: e.javaClass.simpleName
+        }
+    }
+
+    fun canWriteDir(path: String): Boolean = probeWritable(File(path)) == null
+
     fun transferByPath(
         targetDir: String,
         items: List<Map<String, Any>>,
@@ -62,8 +78,11 @@ object FileOperations {
         renameOnConflict: Boolean,
     ): Map<String, Any> {
         val target = File(targetDir)
-        if (!target.isDirectory || !target.canWrite()) {
-            throw IllegalStateException("目标目录不可写：$targetDir")
+        // File.canWrite() 在 Android FUSE / 部分厂商 ROM 上可能误判，
+        // 以实际写入探测为准。
+        val probeFailure = probeWritable(target)
+        if (probeFailure != null) {
+            throw IllegalStateException("目标目录不可写：$targetDir · $probeFailure")
         }
         val usedNames = HashSet<String>()
         target.listFiles()?.forEach { usedNames.add(it.name) }

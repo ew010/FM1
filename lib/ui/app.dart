@@ -88,7 +88,12 @@ class _HomePageState extends State<HomePage> {
     final service = controller.service;
     final initial = isSource ? controller.sourceDir : controller.targetDir;
     final String? picked = service.supportsInAppPicker
-        ? await showInAppDirPicker(context, service, initialPath: initial)
+        ? await showInAppDirPicker(
+            context,
+            service,
+            initialPath: initial,
+            requireWritable: !isSource && controller.action != BatchAction.delete,
+          )
         : await service.pickDirectory(initialPath: initial);
     if (picked == null || !mounted) return;
     if (isSource) {

@@ -6,9 +6,10 @@ import 'package:batch_mover/platform/file_service.dart';
 import 'package:batch_mover/ui/dir_picker_dialog.dart';
 
 class FakePickerService extends FileService {
-  FakePickerService({this.hasAccess = true});
+  FakePickerService({this.hasAccess = true, this.writable = true});
 
   bool hasAccess;
+  bool writable;
 
   @override
   bool get supportsCreationTime => true;
@@ -52,6 +53,9 @@ class FakePickerService extends FileService {
         return const SubDirectoryResult(readable: true, dirs: []);
     }
   }
+
+  @override
+  Future<bool> isDirectoryWritable(String path) async => writable;
 
   @override
   Future<String?> pickDirectory({String? initialPath}) async => '/picked';
@@ -161,5 +165,39 @@ void main() {
     expect(find.text('需要「所有文件访问权限」'), findsOneWidget);
     expect(find.text('去授权'), findsOneWidget);
     expect(find.text('改用系统选择器'), findsOneWidget);
+  });
+
+  testWidgets('选择目标目录时若不可写会提示并允许改用系统选择器', (tester) async {
+    final service = FakePickerService(writable: false);
+    String? picked;
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async {
+              picked = await showInAppDirPicker(
+                context,
+                service,
+                requireWritable: true,
+              );
+            },
+            child: const Text('打开'),
+          ),
+        ),
+      ),
+    ));
+
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('选择当前目录'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('该目录不可写'), findsOneWidget);
+    expect(find.widgetWithText(TextButton, '系统选择器'), findsWidgets);
+    expect(picked, isNull);
+
+    await tester.tap(find.text('仍然选择'));
+    await tester.pumpAndSettle();
+    expect(picked, '/storage/emulated/0');
   });
 }

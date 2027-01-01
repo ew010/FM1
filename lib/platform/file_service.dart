@@ -72,6 +72,9 @@ abstract class FileService {
   /// 列出某目录下的子目录。
   Future<SubDirectoryResult> listSubDirectories(String path) =>
       throw UnimplementedError('listSubDirectories');
+
+  /// 检测某目录是否可写（Android 文件模式使用实际写入探测）。
+  Future<bool> isDirectoryWritable(String path) async => true;
 }
 
 class SavedDirectories {

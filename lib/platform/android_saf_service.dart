@@ -42,6 +42,10 @@ class AndroidSafService implements FileService {
   }
 
   @override
+  Future<bool> isDirectoryWritable(String path) async =>
+      await _channel.invokeMethod<bool>('checkDirWritable', {'path': path}) ?? false;
+
+  @override
   String displayName(String dirId) {
     if (dirId.startsWith('/')) {
       const internal = '/storage/emulated/0';
