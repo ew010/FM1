@@ -56,7 +56,7 @@ object FileOperations {
     }
 
     /** 实际创建并删除一个临时探测文件，返回失败原因；null 表示可写。 */
-    private fun probeWritable(target: File): String? {
+    fun probeWritable(target: File): String? {
         if (!target.isDirectory) return "目录不存在或不是文件夹"
         val probe = File(target, ".fm1_probe_${System.nanoTime()}")
         return try {

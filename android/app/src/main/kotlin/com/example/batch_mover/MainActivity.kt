@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.DocumentsContract
 import android.provider.Settings
+import android.webkit.MimeTypeMap
 import androidx.documentfile.provider.DocumentFile
 import java.io.File
 import io.flutter.embedding.android.FlutterActivity
@@ -201,37 +202,57 @@ class MainActivity : FlutterActivity() {
         val renameOnConflict = call.argument<String>("conflictPolicy") != "skip"
         @Suppress("UNCHECKED_CAST")
         val items = call.argument<List<Map<String, Any>>>("files") ?: emptyList()
+        if (items.isEmpty()) {
+            result.success(
+                mapOf("moved" to emptyList<Map<String, Any>>(), "errors" to emptyList<String>())
+            )
+            return
+        }
 
-        if (targetDir.startsWith("/")) {
-            try {
-                result.success(
+        // 源文件标识可能是直接路径（App 内浏览）或 SAF Uri（系统选择器），
+        // 目标目录同理，因此支持四种组合，避免混用时报错。
+        val firstId = items.first()["id"] as? String
+        val sourceIsPath = firstId?.startsWith("/") == true ||
+            (firstId == null && sourceDir.startsWith("/"))
+        val targetIsPath = targetDir.startsWith("/")
+
+        try {
+            val payload = when {
+                sourceIsPath && targetIsPath ->
                     FileOperations.transferByPath(targetDir, items, copyOnly, renameOnConflict)
-                )
-            } catch (e: Exception) {
-                val hint = if (!StorageVolumes.hasAllFilesAccess(this)) {
-                    "未开启「所有文件访问权限」，请到系统设置中允许 FM1 管理所有文件后重试，或改用系统目录选择器授权目标目录"
-                } else {
-                    "可尝试重新授权，或改用系统目录选择器授权目标目录"
-                }
-                result.error("TRANSFER_FAILED", "${e.message}；$hint", null)
+                !sourceIsPath && !targetIsPath ->
+                    transferSafToSaf(sourceDir, targetDir, items, copyOnly, renameOnConflict)
+                sourceIsPath ->
+                    transferPathToSaf(targetDir, items, copyOnly, renameOnConflict)
+                else ->
+                    transferSafToPath(targetDir, items, copyOnly, renameOnConflict)
             }
-            return
+            result.success(payload)
+        } catch (e: Exception) {
+            val hint = if (!StorageVolumes.hasAllFilesAccess(this)) {
+                "未开启「所有文件访问权限」，请到系统设置中允许 FM1 管理所有文件后重试，或改用系统目录选择器授权目标目录"
+            } else {
+                "可尝试重新授权，或改用系统目录选择器授权目标目录"
+            }
+            result.error("TRANSFER_FAILED", "${e.message}；$hint", null)
         }
+    }
 
-        val targetTree = try {
-            Uri.parse(targetDir)
-        } catch (_: Exception) {
-            result.error("BAD_URI", "目标目录无效", null)
-            return
-        }
+    private fun transferSafToSaf(
+        sourceDir: String,
+        targetDir: String,
+        items: List<Map<String, Any>>,
+        copyOnly: Boolean,
+        renameOnConflict: Boolean,
+    ): Map<String, Any> {
+        val targetTree = Uri.parse(targetDir)
         val targetRoot = try {
             DocumentFile.fromTreeUri(this, targetTree)
         } catch (_: Exception) {
             null
         }
         if (targetRoot == null || !targetRoot.exists() || !targetRoot.canWrite()) {
-            result.error("DIR_ERROR", "目标目录不可写，请重新授权", null)
-            return
+            throw IllegalStateException("目标目录不可写，请重新授权")
         }
 
         val usedNames = HashSet<String>()
@@ -304,39 +325,179 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
-        result.success(mapOf("moved" to moved, "errors" to errors))
+        return mapOf("moved" to moved, "errors" to errors)
+    }
+
+    /** 源为直接路径（App 内浏览），目标为 SAF Uri：按字节流复制。 */
+    private fun transferPathToSaf(
+        targetDir: String,
+        items: List<Map<String, Any>>,
+        copyOnly: Boolean,
+        renameOnConflict: Boolean,
+    ): Map<String, Any> {
+        val targetRoot = try {
+            DocumentFile.fromTreeUri(this, Uri.parse(targetDir))
+        } catch (_: Exception) {
+            null
+        }
+        if (targetRoot == null || !targetRoot.exists() || !targetRoot.canWrite()) {
+            throw IllegalStateException("目标目录不可写，请重新授权")
+        }
+        val usedNames = HashSet<String>()
+        for (child in targetRoot.listFiles()) {
+            child.name?.let { usedNames.add(it) }
+        }
+        val moved = ArrayList<Map<String, Any>>()
+        val errors = ArrayList<String>()
+
+        for (item in items) {
+            val id = item["id"] as? String ?: continue
+            val originalName = item["name"] as? String ?: continue
+            val size = (item["size"] as? Number)?.toLong() ?: 0L
+            val sourceDir = item["parentId"] as? String ?: File(id).parent.orEmpty()
+            var finalName = originalName
+            if (usedNames.contains(finalName)) {
+                if (!renameOnConflict) continue
+                finalName = uniqueName(originalName, usedNames)
+            }
+            usedNames.add(finalName)
+            try {
+                val src = File(id)
+                val dest = targetRoot.createFile(guessMime(finalName), finalName)
+                    ?: throw IllegalStateException("无法在目标目录创建文件")
+                contentResolver.openOutputStream(dest.uri).use { output ->
+                    requireNotNull(output) { "无法写入目标文件" }
+                    src.inputStream().use { input -> input.copyTo(output) }
+                }
+                if (!copyOnly && !src.delete()) {
+                    throw IllegalStateException("已复制但无法删除源文件")
+                }
+                moved.add(
+                    mapOf(
+                        "sourceId" to id,
+                        "targetId" to dest.uri.toString(),
+                        "originalName" to originalName,
+                        "finalName" to finalName,
+                        "size" to size,
+                        "sourceDir" to sourceDir,
+                        "targetDir" to targetDir
+                    )
+                )
+            } catch (e: Exception) {
+                errors.add("${if (copyOnly) "复制" else "移动"}失败：$originalName · ${e.message}")
+            }
+        }
+        return mapOf("moved" to moved, "errors" to errors)
+    }
+
+    /** 源为 SAF Uri，目标为直接路径（App 内浏览）：按字节流复制。 */
+    private fun transferSafToPath(
+        targetDir: String,
+        items: List<Map<String, Any>>,
+        copyOnly: Boolean,
+        renameOnConflict: Boolean,
+    ): Map<String, Any> {
+        val target = File(targetDir)
+        val probeFailure = FileOperations.probeWritable(target)
+        if (probeFailure != null) {
+            throw IllegalStateException("目标目录不可写：$targetDir · $probeFailure")
+        }
+        val usedNames = HashSet<String>()
+        target.listFiles()?.forEach { usedNames.add(it.name) }
+        val moved = ArrayList<Map<String, Any>>()
+        val errors = ArrayList<String>()
+
+        for (item in items) {
+            val id = item["id"] as? String ?: continue
+            val originalName = item["name"] as? String ?: continue
+            val size = (item["size"] as? Number)?.toLong() ?: 0L
+            val sourceDir = item["parentId"] as? String ?: ""
+            var finalName = originalName
+            if (usedNames.contains(finalName)) {
+                if (!renameOnConflict) continue
+                finalName = uniqueName(originalName, usedNames)
+            }
+            usedNames.add(finalName)
+            try {
+                val srcUri = Uri.parse(id)
+                val dest = File(target, finalName)
+                contentResolver.openInputStream(srcUri).use { input ->
+                    requireNotNull(input) { "无法读取源文件" }
+                    dest.outputStream().use { output -> input.copyTo(output) }
+                }
+                if (!copyOnly && !DocumentsContract.deleteDocument(contentResolver, srcUri)) {
+                    throw IllegalStateException("已复制但无法删除源文件")
+                }
+                moved.add(
+                    mapOf(
+                        "sourceId" to id,
+                        "targetId" to dest.absolutePath,
+                        "originalName" to originalName,
+                        "finalName" to finalName,
+                        "size" to size,
+                        "sourceDir" to sourceDir,
+                        "targetDir" to targetDir
+                    )
+                )
+            } catch (e: Exception) {
+                errors.add("${if (copyOnly) "复制" else "移动"}失败：$originalName · ${e.message}")
+            }
+        }
+        return mapOf("moved" to moved, "errors" to errors)
     }
 
     private fun restoreFiles(call: MethodCall, result: MethodChannel.Result) {
         @Suppress("UNCHECKED_CAST")
         val records = call.argument<List<Map<String, Any>>>("records") ?: emptyList()
-        if (records.firstOrNull()?.get("targetId")?.toString()?.startsWith("/") == true) {
-            result.success(FileOperations.restoreByPath(records))
-            return
-        }
         val restored = ArrayList<Map<String, Any>>()
         for (record in records.asReversed()) {
             try {
-                val targetId = Uri.parse(record["targetId"] as String)
-                val sourceDirStr = record["sourceDir"] as String
-                val targetDirStr = record["targetDir"] as String
+                restored.add(restoreOne(record))
+            } catch (_: Exception) {
+                // 单个文件撤销失败则跳过，其余继续
+            }
+        }
+        result.success(restored)
+    }
+
+    private fun restoreOne(record: Map<String, Any>): Map<String, Any> {
+        val targetIdStr = record["targetId"] as String
+        val sourceDirStr = record["sourceDir"] as String
+        val targetDirStr = record["targetDir"] as String
+        val originalName = record["originalName"] as String
+        val finalName = record["finalName"] as String
+        val sizeValue = ((record["size"] as? Number)?.toLong()) ?: 0L
+
+        val targetIsPath = targetIdStr.startsWith("/")
+        val sourceIsPath = sourceDirStr.startsWith("/")
+        var restoreName = originalName
+        val actualTargetId: String
+
+        when {
+            targetIsPath && sourceIsPath -> {
+                val current = File(targetIdStr)
+                val sourceDir = File(sourceDirStr)
+                restoreName = uniqueIfNeeded(originalName, sourceDir)
+                val dest = File(sourceDir, restoreName)
+                if (!current.renameTo(dest)) {
+                    current.inputStream().use { input ->
+                        dest.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    if (!current.delete()) throw IllegalStateException("无法删除已复制的副本")
+                }
+                actualTargetId = dest.absolutePath
+            }
+            !targetIsPath && !sourceIsPath -> {
+                val targetId = Uri.parse(targetIdStr)
                 val sourceDir = Uri.parse(sourceDirStr)
                 val currentDir = Uri.parse(targetDirStr)
-                val originalName = record["originalName"] as String
-                val finalName = record["finalName"] as String
                 val sourceRoot = DocumentFile.fromTreeUri(this, sourceDir)
                     ?: throw IllegalStateException("原目录不可访问")
-                val usedNames = HashSet<String>()
-                for (child in sourceRoot.listFiles()) {
-                    child.name?.let { usedNames.add(it) }
-                }
-                var restoreName = originalName
-                if (usedNames.contains(restoreName)) {
-                    restoreName = uniqueName(originalName, usedNames)
-                }
+                restoreName = uniqueIfNeeded(originalName, sourceRoot)
                 val actualUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     val moved = DocumentsContract.moveDocument(
-                        contentResolver, targetId, parentDocumentUri(currentDir), parentDocumentUri(sourceDir)
+                        contentResolver, targetId, parentDocumentUri(currentDir),
+                        parentDocumentUri(sourceDir)
                     ) ?: throw IllegalStateException("moveDocument 返回空")
                     if (restoreName != finalName) {
                         DocumentsContract.renameDocument(contentResolver, moved, restoreName) ?: moved
@@ -346,38 +507,62 @@ class MainActivity : FlutterActivity() {
                 } else {
                     copyAndDelete(targetId, sourceRoot, restoreName)
                 }
-                val sizeValue = ((record["size"] as? Number)?.toLong()) ?: 0L
-                restored.add(
-                    mapOf(
-                        "sourceId" to (record["sourceId"] as String),
-                        "targetId" to actualUri.toString(),
-                        "originalName" to originalName,
-                        "finalName" to restoreName,
-                        "size" to sizeValue,
-                        "sourceDir" to sourceDirStr,
-                        "targetDir" to targetDirStr
-                    )
-                )
-            } catch (_: Exception) {
-                // 单个文件撤销失败则跳过，其余继续
+                actualTargetId = actualUri.toString()
+            }
+            !targetIsPath && sourceIsPath -> {
+                // 副本在 SAF 目录，原目录是直接路径
+                val sourceDir = File(sourceDirStr)
+                restoreName = uniqueIfNeeded(originalName, sourceDir)
+                val dest = File(sourceDir, restoreName)
+                contentResolver.openInputStream(Uri.parse(targetIdStr)).use { input ->
+                    requireNotNull(input) { "无法读取副本" }
+                    dest.outputStream().use { output -> input.copyTo(output) }
+                }
+                DocumentsContract.deleteDocument(contentResolver, Uri.parse(targetIdStr))
+                actualTargetId = dest.absolutePath
+            }
+            else -> {
+                // 副本是直接路径，原目录是 SAF tree Uri
+                val sourceRoot = DocumentFile.fromTreeUri(this, Uri.parse(sourceDirStr))
+                    ?: throw IllegalStateException("原目录不可访问")
+                restoreName = uniqueIfNeeded(originalName, sourceRoot)
+                val dest = sourceRoot.createFile(guessMime(restoreName), restoreName)
+                    ?: throw IllegalStateException("无法在原目录创建文件")
+                File(targetIdStr).inputStream().use { input ->
+                    contentResolver.openOutputStream(dest.uri).use { output ->
+                        requireNotNull(output) { "无法写入原目录" }
+                        input.copyTo(output)
+                    }
+                }
+                File(targetIdStr).delete()
+                actualTargetId = dest.uri.toString()
             }
         }
-        result.success(restored)
+        return mapOf(
+            "sourceId" to (record["sourceId"] as String),
+            "targetId" to actualTargetId,
+            "originalName" to originalName,
+            "finalName" to restoreName,
+            "size" to sizeValue,
+            "sourceDir" to sourceDirStr,
+            "targetDir" to targetDirStr
+        )
     }
 
     private fun deleteFiles(call: MethodCall, result: MethodChannel.Result) {
         val ids = call.argument<List<String>>("ids") ?: emptyList()
-        if (ids.firstOrNull()?.startsWith("/") == true) {
-            result.success(FileOperations.deleteByPath(ids))
-            return
-        }
         val deletedIds = ArrayList<String>()
         val errors = ArrayList<String>()
         for (id in ids) {
             try {
-                val uri = Uri.parse(id)
-                if (!DocumentsContract.deleteDocument(contentResolver, uri)) {
-                    errors.add("删除失败：$id")
+                val ok = if (id.startsWith("/")) {
+                    val file = File(id)
+                    file.isFile && file.delete()
+                } else {
+                    DocumentsContract.deleteDocument(contentResolver, Uri.parse(id))
+                }
+                if (!ok) {
+                    errors.add("删除失败：${id.substringAfterLast('/')}")
                 } else {
                     deletedIds.add(id)
                 }
@@ -424,6 +609,24 @@ class MainActivity : FlutterActivity() {
             if (!used.contains(candidate)) return candidate
         }
         return "${stem}_${System.currentTimeMillis()}$ext"
+    }
+
+    private fun guessMime(name: String): String {
+        val ext = name.substringAfterLast('.', "").lowercase()
+        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+            ?: "application/octet-stream"
+    }
+
+    private fun uniqueIfNeeded(name: String, sourceDir: File): String {
+        val used = HashSet<String>()
+        sourceDir.listFiles()?.forEach { used.add(it.name) }
+        return if (used.contains(name)) uniqueName(name, used) else name
+    }
+
+    private fun uniqueIfNeeded(name: String, sourceRoot: DocumentFile): String {
+        val used = HashSet<String>()
+        sourceRoot.listFiles().forEach { it.name?.let { n -> used.add(n) } }
+        return if (used.contains(name)) uniqueName(name, used) else name
     }
 
     private fun requestFullStorageAccess(result: MethodChannel.Result) {
