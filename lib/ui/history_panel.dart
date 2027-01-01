@@ -31,7 +31,7 @@ class HistoryPanel extends StatelessWidget {
                   Text('处理记录',
                       style: Theme.of(context).textTheme.headlineSmall),
                   const SizedBox(height: 4),
-                  Text('已处理 ${controller.history.length} 批 · 已处理 ${controller.processedCount} 个 · 已跳过 ${controller.skipped.length} 个',
+                  Text('已处理 ${controller.history.length} 批 · 已跳过 ${controller.batchesSkipped} 批 · 已处理 ${controller.processedCount} 个 · 已跳过 ${controller.skipped.length} 个',
                       style: Theme.of(context).textTheme.bodySmall),
                 ],
               ),

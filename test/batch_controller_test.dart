@@ -273,4 +273,39 @@ void main() {
     final msg = await c.undoLastBatch();
     expect(msg, contains('无法撤销'));
   });
+
+  test('跳过本批后批次号递增且提示进入下一批', () async {
+    final service = MemoryFileService();
+    final c = BatchController(service)
+      ..sourceDir = 'src'
+      ..targetDir = 'dst'
+      ..batchSize = 2;
+    await c.loadSource();
+
+    expect(c.batchesDone, 0);
+    expect(c.currentBatch.map((e) => e.name).toList(), ['file1.txt', 'file2.txt']);
+
+    c.skipCurrentBatch();
+    expect(c.batchesSkipped, 1);
+    expect(c.batchesDone, 1);
+    expect(c.skipped.map((e) => e.name).toList(), ['file1.txt', 'file2.txt']);
+    expect(c.currentBatch.map((e) => e.name).toList(), ['file3.txt', 'file4.txt']);
+    expect(c.notice, contains('进入第 2 批'));
+
+    c.skipCurrentBatch();
+    expect(c.batchesSkipped, 2);
+    expect(c.batchesDone, 2);
+    expect(c.currentBatch.map((e) => e.name).toList(), ['file10.txt']);
+    expect(c.notice, contains('进入第 3 批'));
+
+    c.skipCurrentBatch();
+    expect(c.batchesDone, 3);
+    expect(c.currentBatch, isEmpty);
+    expect(c.notice, contains('全部处理完成'));
+
+    // 重新读取目录后批次计数归零
+    await c.loadSource();
+    expect(c.batchesSkipped, 0);
+    expect(c.batchesDone, 0);
+  });
 }

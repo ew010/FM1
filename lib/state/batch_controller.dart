@@ -27,6 +27,9 @@ class BatchController extends ChangeNotifier {
   /// 已处理批次历史（最新在末尾）。
   final List<BatchRecord> history = <BatchRecord>[];
 
+  /// 已整体跳过的批次数（跳过的文件在 [skipped] 中，不计入历史记录）。
+  int batchesSkipped = 0;
+
   /// 用户主动跳过的文件，可随时放回队列。
   final List<FileEntry> skipped = <FileEntry>[];
 
@@ -42,7 +45,8 @@ class BatchController extends ChangeNotifier {
   int get processedCount =>
       history.fold<int>(0, (sum, r) => sum + r.entries.length);
 
-  int get batchesDone => history.length;
+  /// 已经翻过去的批次数（含已处理与已跳过），用于计算当前批次号。
+  int get batchesDone => history.length + batchesSkipped;
 
   int get remainingBatches =>
       pending.isEmpty ? 0 : ((pending.length + batchSize - 1) / batchSize).ceil();
@@ -102,6 +106,7 @@ class BatchController extends ChangeNotifier {
       pending = sortEntries(entries, sortField, sortOrder);
       excludedIds.clear();
       history.clear();
+      batchesSkipped = 0;
       skipped.clear();
       notice = showToast
           ? '已读取 ${pending.length} 个文件，按「${sortField.label} · ${sortOrder.label}」排列'
@@ -121,7 +126,7 @@ class BatchController extends ChangeNotifier {
     sortOrder = order;
     pending = sortEntries(pending, field, order);
     excludedIds.clear();
-    notice = '已按「${field.label} · ${order.label}」重新排序，从第 1 批开始';
+    notice = '已按「${field.label} · ${order.label}」重新排序，待处理文件已重新分批';
     notifyListeners();
   }
 
@@ -255,7 +260,7 @@ class BatchController extends ChangeNotifier {
       if (skippedEntries.isNotEmpty) parts.add('跳过 ${skippedEntries.length} 个');
       if (errors.isNotEmpty) parts.add('失败 ${errors.length} 个');
       if (pending.isNotEmpty) {
-        parts.add('已进入第 ${history.length + 1} 批');
+        parts.add('已进入第 ${batchesDone + 1} 批');
       } else {
         parts.add('全部处理完成');
       }
@@ -282,8 +287,11 @@ class BatchController extends ChangeNotifier {
     if (batch.isEmpty) return;
     pending.removeRange(0, batch.length);
     skipped.addAll(batch);
+    batchesSkipped++;
     excludedIds.clear();
-    notice = '已跳过 ${batch.length} 个文件，进入第 ${history.length + 1} 批';
+    notice = pending.isEmpty
+        ? '已跳过 ${batch.length} 个文件，全部处理完成'
+        : '已跳过 ${batch.length} 个文件，进入第 ${batchesDone + 1} 批';
     notifyListeners();
   }
 
