@@ -37,10 +37,13 @@ class BatchController extends ChangeNotifier {
   String? notice;
   String? error;
 
+  /// 扫描到的文件总数：待处理 + 已跳过（含批内取消勾选与整批跳过）+ 已成功处理。
+  /// 注意批内取消勾选的文件同时记在 [skipped] 与历史批次的 skippedEntries 中，
+  /// 因此这里只统计一次 [skipped]，避免重复计数。
   int get totalDiscovered =>
       pending.length +
-      history.fold<int>(0, (sum, r) => sum + r.entries.length + r.skippedEntries.length) +
-      skipped.length;
+      skipped.length +
+      history.fold<int>(0, (sum, r) => sum + r.entries.length);
 
   int get processedCount =>
       history.fold<int>(0, (sum, r) => sum + r.entries.length);

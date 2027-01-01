@@ -308,4 +308,37 @@ void main() {
     expect(c.batchesSkipped, 0);
     expect(c.batchesDone, 0);
   });
+
+  test('总文件数与剩余批次在取消勾选、跳过、处理混合场景下保持一致', () async {
+    final service = MemoryFileService();
+    final c = BatchController(service)
+      ..sourceDir = 'src'
+      ..targetDir = 'dst'
+      ..batchSize = 2;
+    await c.loadSource();
+
+    expect(c.totalDiscovered, 5);
+    expect(c.remainingBatches, 3);
+
+    // 第 1 批：取消勾选 file2，只移动 file1
+    c.toggleExclude(c.currentBatch[1].id);
+    await c.processCurrentBatch();
+    expect(c.totalDiscovered, 5);
+    expect(c.remainingBatches, 2);
+    expect(c.batchesDone, 1);
+
+    // 跳过第 2 批（file3、file4）
+    c.skipCurrentBatch();
+    expect(c.totalDiscovered, 5);
+    expect(c.remainingBatches, 1);
+    expect(c.batchesDone, 2);
+
+    // 处理第 3 批（file10）
+    await c.processCurrentBatch();
+    expect(c.totalDiscovered, 5);
+    expect(c.remainingBatches, 0);
+    expect(c.batchesDone, 3);
+    expect(c.processedCount, 2);
+    expect(c.skipped.length, 3);
+  });
 }

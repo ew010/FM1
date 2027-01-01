@@ -226,8 +226,7 @@ class _HomePageState extends State<HomePage> {
   Widget _buildBody(BuildContext context) {
     final done = controller.processedCount;
     final remaining = controller.pending.length;
-    final total = done + remaining + controller.skipped.length +
-        controller.history.fold<int>(0, (s, r) => s + r.skippedEntries.length);
+    final total = controller.totalDiscovered;
     final progress = total == 0 ? 0.0 : done / total;
 
     return Column(
